@@ -89,6 +89,23 @@ await roll(ayse, '1d4');
 await until(async () => (await text(bora)).includes('Ayşe: 1d4'), 'roll after restart');
 step('Sunucu yeniden başlatıldı: üç istemci kendiliğinden bağlandı, veri kaybı yok');
 
+// Chat: a public message and a whisper from Ayşe to the GM.
+const say = async (p: Page, text: string, toLabel?: string) => {
+  const c = p.locator('[data-ext="chat"]');
+  await c.locator('input[name=text]').fill(text);
+  await c.locator('select[name=to]').selectOption(toLabel ? { label: toLabel } : { value: '' });
+  await c.locator('button').click();
+};
+const chat = (p: Page) => p.locator('[data-ext="chat"] ol').innerText();
+await say(ayse, 'Merhaba masa');
+for (const p of [gm, ayse, bora]) await until(async () => (await chat(p)).includes('Merhaba masa'), 'public chat everywhere');
+await say(ayse, 'FISILTI-MARKER', 'fısılda: GM');
+await until(async () => (await chat(gm)).includes('FISILTI-MARKER'), 'GM gets whisper');
+await new Promise(r => setTimeout(r, 300));
+assert.ok(!(await chat(bora)).includes('FISILTI-MARKER'));
+assert.ok(!boraFrames.join('\n').includes('FISILTI-MARKER'), 'whisper leaked to Bora');
+step("Sohbet: açık mesaj herkese gitti; Ayşe'nin GM'e fısıltısı Bora'nın ağ trafiğine ulaşmadı");
+
 // Map and tokens.
 const tokensOf = (p: Page) => p.evaluate(() => (window as any).alice.state.tokens?.tokens ?? {}) as Promise<Record<string, any>>;
 const png = await gm.evaluate(async () => {
