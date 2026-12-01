@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Table, type Commit } from '../src/core/table.ts';
 import { Store } from '../src/core/store.ts';
-import { projectOps } from '../src/core/visibility.ts';
 import { readExtension, readExtensions } from '../src/server/extensions.ts';
 import type { ExtensionSource, ExtStatus, User } from '../src/core/types.ts';
 
@@ -45,16 +44,12 @@ test('hidden roll: roller and GM see it; another player gets nothing, in state o
   assert.equal(rolls(t, gm).length, 1);
   assert.equal(rolls(t, bora).length, 0);
   assert.ok(!JSON.stringify(t.projection(bora)).includes('SECRET-MARKER'));
-  const c = commits[0];
-  assert.equal(projectOps(bora, c.ext, c.ops, c.before).length, 0);
-  assert.equal(projectOps(ayse, c.ext, c.ops, c.before).length, 1);
+  const c = commits.find(c => c.ops.length)!;
+  assert.equal(c.refilter, false);
+  const rec = t.state.exts.dice.rolls[c.ops[0].id];
+  assert.equal(t.visible(bora, 'dice', 'rolls', c.ops[0].id, rec), false);
+  assert.equal(t.visible(ayse, 'dice', 'rolls', c.ops[0].id, rec), true);
   t.close();
-});
-
-test('a record that becomes hidden is removed from a player who could see it', () => {
-  const before = { rolls: { x: { data: 1, visibleTo: 'all' as const } } };
-  const ops = projectOps(bora, 'dice', [{ op: 'put', coll: 'rolls', id: 'x', data: 2, visibleTo: ['p-ayse'] }], before);
-  assert.deepEqual(ops, [{ op: 'del', ext: 'dice', coll: 'rolls', id: 'x' }]);
 });
 
 test('invalid dice expression is an error for the caller, not a violation', async () => {
@@ -204,5 +199,50 @@ test('extension folders: paths outside the folder and broken manifests are refus
   for (const r of results) if (r.ok) await t.install(r.source);
   assert.deepEqual(statuses.map(s => s.name), ['bad name']);
   assert.deepEqual(await t.command(ayse, 'dice', 'roll', { expr: '1d6' }), { ok: true });
+  t.close();
+});
+
+test('fog: a player gets only fully revealed map pieces and tokens; owners keep their own; the GM sees all', async () => {
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 1000, height: 600, channels: 3, background: '#7a9a5a' } }).png().toBuffer();
+  const up = assets.put(png) as { hash: string };
+  assert.deepEqual(await t.command(gm, 'map', 'setMap', { asset: up.hash }), { ok: true });
+  assert.equal(Object.keys(t.projection(bora).map.tiles).length, 4, '1000×600 in 512 tiles');
+  await t.command(gm, 'tokens', 'add', { name: 'Ork', x: 800, y: 400 });
+  await t.command(bora, 'tokens', 'add', { name: 'Bora', x: 900, y: 500 });
+  assert.equal((await t.command(bora, 'fog', 'enable', { on: true })).ok, false, 'players cannot control fog');
+  await t.command(gm, 'fog', 'enable', { on: true });
+  const pb = () => t.projection(bora), names = () => Object.values((pb().tokens?.tokens ?? {}) as Record<string, any>).map(x => x.name).sort();
+  assert.equal(pb().map.tiles, undefined, 'all fogged: no tiles');
+  assert.equal(pb().map.source, undefined, 'the full image is GM-only');
+  assert.deepEqual(names(), ['Bora'], 'own token stays visible in fog');
+  assert.equal(Object.keys(t.projection(gm).map.tiles).length, 4);
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 300, h: 300 });
+  assert.equal(pb().map.tiles, undefined, 'no tile is fully revealed');
+  assert.deepEqual(Object.keys(pb().fog.fogtiles), ['0-0'], 'the partly revealed tile comes masked');
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 600 });
+  assert.equal(Object.keys(pb().map.tiles).length, 4);
+  assert.equal(pb().fog.fogtiles, undefined);
+  assert.deepEqual(names(), ['Bora', 'Ork']);
+  // A new map arrives fully fogged even though the old one was revealed.
+  const png2 = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#335577' } }).png().toBuffer();
+  await t.command(gm, 'map', 'setMap', { asset: (assets.put(png2) as { hash: string }).hash });
+  assert.equal(pb().map.tiles, undefined, 'new map starts fogged');
+  t.close();
+});
+
+test('reactions: an extension can respond to another one\'s change; clients hear about both together', async () => {
+  const t = await table();
+  await t.install(ext('echo', `export default { react(ctx, ch) { if (ch.ext === 'dice') ctx.put('seen', 'last', ch.ops.length); } }`));
+  const commits: string[] = [];
+  t.onCommit = c => commits.push(c.ext);
+  await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
+  assert.deepEqual(commits, ['dice', 'echo']);
+  assert.equal(t.projection(gm).echo.seen.last, 1);
   t.close();
 });

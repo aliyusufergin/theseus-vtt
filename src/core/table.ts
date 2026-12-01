@@ -2,32 +2,51 @@
 // ops to the log, and tells listeners what changed. Extensions run with full rights in this
 // process (the user's decision); the table only keeps one extension's error from ending the session.
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import type { ExtensionSource, ExtState, ExtStatus, LogEntry, Op, Projection, TableState, User } from './types.ts';
+import type { ExtensionSource, ExtState, ExtStatus, LogEntry, Op, Projection, Rec, TableState, User } from './types.ts';
 import { Store, applyEntry } from './store.ts';
-import { project } from './visibility.ts';
+import { canSee } from './visibility.ts';
 import { validName, validateOps } from './validate.ts';
+import type { Assets } from './assets.ts';
+import { Images, type Rect, type Tile } from './images.ts';
 
-export interface TableOptions { snapshotEvery?: number }
+export interface TableOptions { snapshotEvery?: number; assets?: Assets }
 
-export interface Commit { ext: string; ops: Op[]; before: ExtState }
+/** A committed change. refilter: visibility rules changed, so every client's view must be recomputed. */
+export interface Commit { ext: string; ops: Op[]; refilter: boolean }
 
 export type CommandResult = { ok: true } | { ok: false; error: string };
 
-/** What an extension's command receives. Writes go through put/del so the log and visibility see them. */
-export interface Ctx {
+export interface Reader { get(coll: string, id: string): unknown; list(coll: string): { id: string; data: unknown }[] }
+
+/** What an extension's command (or reaction) receives. Writes go through put/del so the log and visibility see them. */
+export interface Ctx extends Reader {
   user: User;
   random(sides: number): number;
   now(): number;
   newId(): string;
-  get(coll: string, id: string): unknown;
-  list(coll: string): { id: string; data: unknown }[];
   put(coll: string, id: string, data: unknown, opts?: { visibleTo?: 'all' | string[] }): void;
   del(coll: string, id: string): void;
+  /** Read another extension's data (all of it, hidden records included). */
+  ext(name: string): Reader;
+  images: { tile(asset: string, size: number): Promise<{ width: number; height: number; tiles: Tile[] }>; mask(asset: string, rects: Rect[]): Promise<string> };
 }
 
-export interface Rules { commands?: Record<string, (ctx: Ctx, args: any) => unknown> }
+export interface SeenRecord { ext: string; coll: string; id: string; data: any }
+
+export interface Rules {
+  commands?: Record<string, (ctx: Ctx, args: any) => unknown>;
+  /** Called after another extension's change has been committed; may write its own data. */
+  react?: (ctx: Ctx, change: { ext: string; ops: Op[] }) => unknown;
+  /**
+   * Extra visibility rule for players (the GM always sees everything): return false to keep a record
+   * from a player. Must be fast and depend only on the record and this extension's own data (`own`).
+   */
+  see?: (user: User, rec: SeenRecord, own: Reader) => boolean;
+}
 
 interface Loaded { source: ExtensionSource; rules?: Rules; failed?: string }
+
+const MAX_REACTION_DEPTH = 4;
 
 export class Table {
   state: TableState;
@@ -36,12 +55,16 @@ export class Table {
   private queue: Promise<unknown> = Promise.resolve();
   private sinceSnapshot = 0;
   private snapshotEvery: number;
+  private images?: Images;
+  /** Commits of the command in progress; clients hear about them only once its reactions are done too. */
+  private outbox: Commit[] = [];
   onCommit?: (c: Commit) => void;
   onStatus?: (s: ExtStatus) => void;
   onUiChange?: () => void;
 
   constructor(private store: Store, opts: TableOptions = {}) {
     this.snapshotEvery = opts.snapshotEvery ?? 200;
+    if (opts.assets) this.images = new Images(opts.assets);
     ({ state: this.state, seq: this.seq } = store.load());
   }
 
@@ -66,6 +89,7 @@ export class Table {
         }
       }
       this.onUiChange?.();
+      this.onCommit?.({ ext: name, ops: [], refilter: true }); // its visibility rule may have changed
     });
   }
 
@@ -75,7 +99,7 @@ export class Table {
     this.onStatus?.({ name, version, status: 'stopped', reason });
   }
 
-  /** Run one command. Commands are processed strictly in arrival order. */
+  /** Run one command, then let other extensions react. Commands are processed strictly in arrival order. */
   command(user: User, ext: string, name: string, args: unknown): Promise<CommandResult> {
     return this.serial(async () => {
       const loaded = this.exts.get(ext);
@@ -83,29 +107,77 @@ export class Table {
       if (loaded.failed) return { ok: false, error: `"${ext}" çalışmıyor: ${loaded.failed}` };
       const fn = loaded.rules?.commands?.[name];
       if (typeof fn !== 'function') return { ok: false, error: `"${ext}" eklentisinde "${name}" komutu yok` };
-      const raw: unknown[] = [];
-      let ops: Op[];
-      try {
-        const res: any = await fn(this.ctx(ext, user, raw), structuredClone(args ?? null));
-        if (res && typeof res === 'object' && 'error' in res) return { ok: false, error: String(res.error) };
-        ops = validateOps(raw);
-      } catch (e) {
-        // An extension bug: the caller gets an error, the GM is told, nothing is committed.
-        const reason = `"${name}" komutunda hata: ${errText(e)}`;
-        this.onStatus?.({ name: ext, version: loaded.source.manifest.version, status: 'error', reason });
-        return { ok: false, error: reason };
-      }
-      if (ops.length === 0) return { ok: true };
-      // Only the records these ops touch: enough for the projection to compute removals.
-      const cur = this.state.exts[ext] ?? {}, before: ExtState = {};
-      for (const op of ops) { const r = cur[op.coll]?.[op.id]; if (r) (before[op.coll] ??= {})[op.id] = r; }
-      this.commit({ seq: 0, at: Date.now(), kind: 'ops', ext, v: this.state.installed[ext], by: user.id, ops });
-      this.onCommit?.({ ext, ops, before });
-      return { ok: true };
+      try { return await this.commandAndReactions(ext, user, name, fn, args); }
+      finally { const out = this.outbox; this.outbox = []; for (const c of out) this.onCommit?.(c); }
     });
   }
 
-  projection(user: User): Projection { return project(user, this.state); }
+  private async commandAndReactions(ext: string, user: User, name: string, fn: (ctx: Ctx, args: any) => unknown, args: unknown): Promise<CommandResult> {
+    {
+      const r = await this.run(ext, user, `"${name}" komutunda`, ctx => fn(ctx, structuredClone(args ?? null)));
+      if (!r.ok) return r;
+      // Reactions: each committed change is offered to every other extension, a few levels deep.
+      let wave = r.ops.length ? [{ ext, ops: r.ops }] : [];
+      for (let depth = 0; wave.length && depth < MAX_REACTION_DEPTH; depth++) {
+        const next: { ext: string; ops: Op[] }[] = [];
+        for (const change of wave) {
+          for (const [other, l] of this.exts) {
+            if (other === change.ext || l.failed || typeof l.rules?.react !== 'function') continue;
+            const rr = await this.run(other, user, 'tepkide', ctx => l.rules!.react!(ctx, structuredClone(change)));
+            if (rr.ok && rr.ops.length) next.push({ ext: other, ops: rr.ops });
+          }
+        }
+        wave = next;
+      }
+      return { ok: true };
+    }
+  }
+
+  /** Call into an extension, validate and commit what it wrote. Errors are caught and reported to the GM. */
+  private async run(ext: string, user: User, where: string, f: (ctx: Ctx) => unknown): Promise<{ ok: true; ops: Op[] } | { ok: false; error: string }> {
+    const raw: unknown[] = [];
+    let ops: Op[];
+    try {
+      const res: any = await f(this.ctx(ext, user, raw));
+      if (res && typeof res === 'object' && 'error' in res) return { ok: false, error: String(res.error) };
+      ops = validateOps(raw);
+    } catch (e) {
+      const reason = `${where} hata: ${errText(e)}`;
+      this.onStatus?.({ name: ext, version: this.exts.get(ext)!.source.manifest.version, status: 'error', reason });
+      return { ok: false, error: reason };
+    }
+    if (ops.length) {
+      this.commit({ seq: 0, at: Date.now(), kind: 'ops', ext, v: this.state.installed[ext], by: user.id, ops });
+      this.outbox.push({ ext, ops, refilter: typeof this.exts.get(ext)?.rules?.see === 'function' });
+    }
+    return { ok: true, ops };
+  }
+
+  /** May this user receive this record? The record's own visibleTo, then every extension's `see` rule. */
+  visible(user: User, ext: string, coll: string, id: string, rec: Rec): boolean {
+    if (!canSee(user, rec.visibleTo)) return false;
+    if (user.role === 'gm') return true;
+    for (const [name, l] of this.exts) {
+      const see = l.rules?.see;
+      if (typeof see !== 'function') continue;
+      try {
+        if (!see(user, { ext, coll, id, data: rec.data }, this.reader(name, false))) return false;
+      } catch (e) {
+        console.error(`"${name}" see hatası:`, e);
+        return false; // fail closed: a broken rule hides rather than leaks
+      }
+    }
+    return true;
+  }
+
+  projection(user: User): Projection {
+    const out: Projection = {};
+    for (const [ext, colls] of Object.entries(this.state.exts))
+      for (const [coll, recs] of Object.entries(colls))
+        for (const [id, rec] of Object.entries(recs))
+          if (this.visible(user, ext, coll, id, rec)) ((out[ext] ??= {})[coll] ??= {})[id] = rec.data;
+    return out;
+  }
 
   statuses(): ExtStatus[] {
     return [...this.exts.values()].map(l => ({
@@ -121,18 +193,31 @@ export class Table {
 
   close() { if (this.sinceSnapshot > 0) this.store.snapshot(this.state, this.seq); }
 
-  private ctx(ext: string, user: User, ops: unknown[]): Ctx {
+  /** copy: hand out copies, so an extension cannot change committed state behind the log's back. */
+  private reader(ext: string, copy = true): Reader {
+    const c = copy ? <T>(v: T) => structuredClone(v) : <T>(v: T) => v;
     const mine = () => this.state.exts[ext] ?? {};
     return {
+      get: (coll, id) => c(mine()[coll]?.[id]?.data),
+      list: coll => Object.entries(mine()[coll] ?? {}).map(([id, r]) => ({ id, data: c(r.data) })),
+    };
+  }
+
+  private ctx(ext: string, user: User, ops: unknown[]): Ctx {
+    const images = this.images;
+    return {
+      ...this.reader(ext),
       user: { ...user },
       random: sides => randomInt(1, Math.floor(sides) + 1),
       now: () => Date.now(),
       newId: () => randomUUID(),
-      // Copies, so an extension cannot change committed state behind the log's back.
-      get: (coll, id) => structuredClone(mine()[coll]?.[id]?.data),
-      list: coll => Object.entries(mine()[coll] ?? {}).map(([id, r]) => ({ id, data: structuredClone(r.data) })),
       put: (coll, id, data, opts) => { ops.push({ op: 'put', coll, id, data, visibleTo: opts?.visibleTo ?? 'all' }); },
       del: (coll, id) => { ops.push({ op: 'del', coll, id }); },
+      ext: name => this.reader(name),
+      images: {
+        tile: (asset, size) => { if (!images) throw new Error('no image store'); return images.tile(asset, size); },
+        mask: (asset, rects) => { if (!images) throw new Error('no image store'); return images.mask(asset, rects); },
+      },
     };
   }
 

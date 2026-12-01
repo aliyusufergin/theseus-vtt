@@ -26,3 +26,9 @@
   - Bitmiş çekirdekte yeniden yapım gerekiyor; rotanın 1. maddesi oldu.
 
 - **2026-12-01, harita ve tokenlar.** Çizici Canvas 2D; sadece bir şey değişince çiziyor. Çizim harita eklentisinin içinde, yani WebGL'e geçmek çekirdeği etkilemez. Görsel erişimi "görünen bir kayıt hash'i içeriyorsa" kuralıyla; sis bunun üstüne kurulacak (GM'e tam harita, oyuncuya kendi kesilmiş parçaları). Tokenlar sürükleme bitince gönderiliyor; sürükleme sırasında gönderilmiyor, böylece log şişmiyor.
+
+- **2026-12-01, sis.**
+  - Sis GM'in açtığı hücrelerle çalışıyor (dinamik görüş hattı yok; spec bunu istemiyor, ileride bir eklenti olabilir).
+  - Harita 512 px'lik karolara bölünüyor ve tam görsel sadece GM'de. Kısmen açık karolar sunucuda maskeleniyor (sharp, çekirdeğin `ctx.images`'ı üzerinden).
+  - Görünürlük artık sadece yazma anındaki `visibleTo` değil, eklentilerin `see` kuralları da giriyor. Bu yüzden sunucu her bağlantının elindeki kayıtları takip edip fark gönderiyor.
+  - Bulunan açık: sis açıkken yüklenen yeni harita, sis tepki verene kadar eski açık alana göre görünüyordu. Düzeltme iki katmanlı: komutun ve tepkilerin sonucu birlikte gönderiliyor, ve karolar ait oldukları haritayı taşıyor.

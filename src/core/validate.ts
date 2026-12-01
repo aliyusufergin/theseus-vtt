@@ -2,7 +2,7 @@
 // the visibility projection well-formed when an extension has a bug.
 import type { Op, Visibility } from './types.ts';
 
-export const LIMITS = { opsPerCall: 200, opBytes: 64 * 1024 };
+export const LIMITS = { opsPerCall: 5000, opBytes: 64 * 1024 };
 const NAME = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class Violation extends Error {}

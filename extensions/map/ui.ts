@@ -1,10 +1,29 @@
 // The board: a pannable, zoomable canvas showing the map. Other extensions draw on it through
 // layers and receive pointer input through handlers (see MapApi). Draws only when something changed.
 import type { Mount, TableUi } from '../../src/core/ui-api.ts';
-import type { Scene } from './rules.ts';
+import type { MapTile, Scene } from './rules.ts';
 
 export interface View { x: number; y: number; scale: number } // world point at the canvas's top-left, and pixels per world unit
 export interface PointerInfo { type: 'down' | 'move' | 'up'; x: number; y: number; id: number }
+/** Images placed in map coordinates, loaded as they appear and released as they go. Also used by fog. */
+export function tileCache(table: TableUi, onLoad: () => void, disposed: () => boolean) {
+  const have = new Map<string, { t: MapTile; bmp?: ImageBitmap }>();
+  return {
+    set(next: Record<string, MapTile>) {
+      for (const [id, e] of have) if (next[id]?.asset !== e.t.asset) { e.bmp?.close(); have.delete(id); }
+      for (const [id, t] of Object.entries(next)) {
+        if (have.has(id)) continue;
+        const e: { t: MapTile; bmp?: ImageBitmap } = { t };
+        have.set(id, e);
+        table.asset(t.asset).then(b => createImageBitmap(b)).then(bmp => {
+          if (disposed() || have.get(id) !== e) bmp.close(); else { e.bmp = bmp; onLoad(); }
+        }).catch(err => console.error('tile', id, err));
+      }
+    },
+    draw(g: CanvasRenderingContext2D) { for (const { t, bmp } of have.values()) if (bmp) g.drawImage(bmp, t.x, t.y, t.w, t.h); },
+  };
+}
+
 export interface MapApi {
   /** Draw in world coordinates; higher z is drawn later. */
   addLayer(z: number, draw: (g: CanvasRenderingContext2D, view: View) => void): () => void;
@@ -17,7 +36,7 @@ export interface MapApi {
   scene(): Scene | undefined;
 }
 
-const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
+const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: Record<string, MapTile> }>) => {
   el.innerHTML = `
     <canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;background:#222"></canvas>
     <div class="tools" style="position:absolute;top:.5rem;left:.5rem;display:none;flex-wrap:wrap;gap:.5rem;align-items:center;background:#000a;color:#fff;padding:.3rem .5rem;border-radius:6px;font-size:.85rem" hidden>
@@ -29,11 +48,13 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
   const tools = el.querySelector<HTMLElement>('.tools')!, msg = tools.querySelector<HTMLElement>('.msg')!;
   const fileInput = tools.querySelector<HTMLInputElement>('input[name=map]')!, gridInput = tools.querySelector<HTMLInputElement>('input[name=grid]')!;
 
-  let scene: Scene | undefined, image: ImageBitmap | undefined, loading = '', fitted = false;
+  let scene: Scene | undefined, fitted = false, rev = '', disposed = false;
+  const tiles = tileCache(table, () => redraw(), () => disposed);
   const view: View = { x: 0, y: 0, scale: 1 };
   const layers: { z: number; draw: (g: CanvasRenderingContext2D, v: View) => void }[] = [];
+  layers.push({ z: 7, draw: g => gridLayer(g) });
   const handlers: { z: number; h: (p: PointerInfo) => boolean | void }[] = [];
-  let frame = 0, disposed = false;
+  let frame = 0;
   const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(paint); };
 
   function paint() {
@@ -42,17 +63,21 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
     g.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, -view.x * view.scale * dpr, -view.y * view.scale * dpr);
-    if (scene && image) {
-      g.drawImage(image, 0, 0, scene.width, scene.height);
+    if (scene) tiles.draw(g);
+    for (const l of layers) { g.save(); try { l.draw(g, view); } catch (e) { console.error(e); } g.restore(); }
+  }
+
+  // The grid sits above fog (z 5) and below tokens (z 10).
+  const gridLayer = (g: CanvasRenderingContext2D) => {
+    if (scene) {
       if (scene.grid > 0) {
         g.beginPath();
         for (let x = 0; x <= scene.width; x += scene.grid) { g.moveTo(x, 0); g.lineTo(x, scene.height); }
         for (let y = 0; y <= scene.height; y += scene.grid) { g.moveTo(0, y); g.lineTo(scene.width, y); }
-        g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 1 / view.scale; g.stroke();
+        g.strokeStyle = 'rgba(128,128,128,.45)'; g.lineWidth = 1 / view.scale; g.stroke();
       }
     }
-    for (const l of layers) { g.save(); try { l.draw(g, view); } catch (e) { console.error(e); } g.restore(); }
-  }
+  };
 
   function fit() {
     if (!scene || !canvas.clientWidth) return;
@@ -74,15 +99,8 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
     tools.style.display = me.role === 'gm' ? 'flex' : 'none';
     scene = s.scene?.current;
     if (document.activeElement !== gridInput) gridInput.value = String(scene?.grid ?? 0);
-    if (scene && scene.asset !== loading) {
-      loading = scene.asset; fitted = false;
-      try {
-        const bmp = await createImageBitmap(await table.asset(scene.asset));
-        if (disposed) bmp.close();
-        else if (loading === scene?.asset) { image?.close(); image = bmp; fit(); }
-      } catch (e) { console.error('map image', e); }
-    }
-    if (!scene) { image?.close(); image = undefined; loading = ''; }
+    if (scene && scene.rev !== rev) { rev = scene.rev; fit(); }
+    tiles.set(s.tiles ?? {});
     redraw();
   });
 
@@ -92,10 +110,8 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
     if (!f) return;
     msg.textContent = 'yükleniyor…';
     try {
-      const bmp = await createImageBitmap(f);
       const asset = await table.upload(f);
-      const r = await table.command('setMap', { asset, width: bmp.width, height: bmp.height });
-      bmp.close();
+      const r = await table.command('setMap', { asset });
       msg.textContent = r.ok ? '' : r.error ?? '';
     } catch (e) { msg.textContent = String((e as Error).message ?? e); }
     fileInput.value = '';
@@ -159,6 +175,6 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene } }>) => {
     scene: () => scene,
     toScreen: (x, y) => { const r = canvas.getBoundingClientRect(); return { x: r.left + (x - view.x) * view.scale, y: r.top + (y - view.y) * view.scale }; },
   };
-  return { api, cleanup: () => { disposed = true; cancelAnimationFrame(frame); resize.disconnect(); image?.close(); } };
+  return { api, cleanup: () => { disposed = true; cancelAnimationFrame(frame); resize.disconnect(); tiles.set({}); } };
 };
 export default mount;

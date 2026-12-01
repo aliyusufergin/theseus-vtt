@@ -1,37 +1,31 @@
 ## Facts
 
-- **Route 1 sürüyor.** Harita ve tokenlar bitti; sohbet, sis ve internet bağlantısı kaldı.
-- **Harita eklentisi** (`extensions/map`):
-  - kaydırılıp yakınlaştırılan bir Canvas 2D tahta (fare tekerleği, parmakla sıkıştırma),
-  - GM harita görseli yükler ve ızgara ayarlar,
-  - diğer eklentilere `addLayer`, `onPointer`, `toScreen` ve `center` API'si verir.
-- **Token eklentisi** (`extensions/tokens`):
-  - GM tokenı istediği gibi ekler; isterse gizli olarak ekleyebilir, sonra gösterip yeniden gizleyebilir,
-  - oyuncu kendi tokenını ekler ve parmakla ya da fareyle sürükler,
-  - başkasının tokenını taşıyamaz.
+- **Route 1 sürüyor.** Harita, token, sohbet ve sis bitti; internet üzerinden bağlantı kaldı.
+- **Sis** (`extensions/fog`):
+  - GM sisi açıp kapatıyor, sürükleyerek alan açıp kapatıyor, "hepsini aç/kapat" diyebiliyor.
+  - Oyuncuya sadece tamamen açık karolar ve kenarlarda sunucuda maskelenmiş karolar gidiyor. Tam harita sadece GM'de.
+  - Sisteki tokenlar oyuncuya gitmiyor; oyuncunun kendi tokenı istisna.
+  - Sis açıkken yüklenen yeni harita tamamen sisli başlıyor.
 - **Çekirdekte yeni olanlar:**
-  - görsel deposu: `POST /asset` sadece GM için, `GET /asset/<hash>` görünürlük kuralıyla (bkz. knowledge),
-  - kullanıcı listesi (`table.users`),
-  - panel yerleşimi (`slot`),
-  - istemci artık sadece değişen paneli yeniden kuruyor.
-- **Doğrulama:** `npm test` (14) ve `npm run test:e2e`, bu sürümde ikisi de geçiyor. Uçtan uca denemenin 12 adımına harita ve token adımları eklendi:
-  - oyuncu, kendisine görünmeyen bir görseli indiremiyor,
-  - gizli token oyuncunun ağ trafiğine gitmiyor,
-  - telefonda parmakla sürüklenen token GM'de görünüyor,
-  - gösterilen token oyuncuya gidiyor, yeniden gizlenince ekranından kalkıyor.
-- **Görsel kontrol:** `node dist/test-e2e/look.js <klasör>` GM ve telefon ekranının görüntüsünü alıyor; ikisinde de düzen doğru.
+  - `see` (görünürlük kuralı), `react` (tepki), `ctx.ext`, `ctx.images` (bkz. knowledge → Kural API'si),
+  - sunucu her bağlantının elindeki kayıtları izleyip fark gönderiyor,
+  - komut ve tepkiler birlikte gönderiliyor,
+  - kapanışta açık HTTP bağlantıları kesiliyor (önceden Ctrl+C takılabiliyordu).
+- **Sohbet** (`extensions/chat`): herkese açık mesaj ve fısıltı.
+- **Doğrulama:**
+  - `npm test`: 15 test.
+  - `npm run test:e2e`: 15 adım. Oyuncuya inen her görsel piksel piksel taranıyor. Negatif kontrol yapıldı: maskeleme bozulunca test sızıntıyı yakalıyor.
+  - `node dist/test-e2e/bench-fog.js`: 8000×8000 haritayı karolara bölme 2 sn, alan açma 0,26 sn, token taşıma 0,09 ms.
+  - `node dist/test-e2e/look.js <klasör>`: ekran görüntüleri.
 - **Bilinen sınırlar:**
-  - harita görseli tek parça yükleniyor; 8000×8000 bir görsel telefonda yaklaşık 256 MB bellek ister (sisle birlikte parçalara bölünecek),
-  - token görseli yok, sadece renkli daire,
-  - hız ölçülmedi.
+  - GM'in tarayıcısı 8000×8000 haritanın bütün karolarını yüklüyor (yaklaşık 256 MB). Telefondaki oyuncu sadece açık alanı alıyor.
+  - Istemci tarafında kare hızı ölçülmedi (Done means 6).
+  - Token görseli yok.
 
 ## Proposal
 
-**Sonraki hedef:** sohbet eklentisi (küçük), sonra sis.
+**Sonraki hedef:** oyuncuların internetten bağlanması. Route 1'in son parçası, ve ardından grupla ilk gerçek oturum (MILESTONE) geliyor.
 
-**Sisin istediği:**
-- Sunucunun her oyuncu için görüş alanını hesaplaması.
-- Oyuncuya sadece açılmış alanın harita parçalarının gitmesi; yarım kalan parçalar maskelenmiş olarak.
-- Sisin içindeki tokenların filtrelenmesi. Görünürlük artık yazma anındaki `visibleTo` ile sınırlı kalamaz; projeksiyona eklenti tarafından bir filtre eklenmesi gerekiyor.
+**Önce karar:** yöntemi bir survey ile seçmek gerekiyor. Seçenekler: Cloudflare Tunnel, Tailscale Funnel, ngrok, port yönlendirme, ya da bir VPS.
 
-Bu, route 1'in en riskli işi.
+**Kullanıcıya sorulacak:** dış bir servise bağlanmak geri dönülmesi zor ve başkalarına ulaşan bir eylem. Hangi servisin kullanılacağına kullanıcı karar verir.

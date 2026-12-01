@@ -121,7 +121,9 @@ const fetchAs = (p: Page, hash: string) => p.evaluate(async h => {
   const cred = new URLSearchParams(location.hash.slice(1)).get('gm') ?? localStorage.getItem('alice-vtt:token');
   return (await fetch('/asset/' + h, { headers: { authorization: 'Bearer ' + cred } })).status;
 }, hash);
-assert.equal(await fetchAs(bora, scene.asset), 200);
+const tile = await bora.evaluate(() => Object.values((window as any).alice.state.map.tiles)[0] as any);
+assert.equal(await fetchAs(bora, tile.asset), 200);
+assert.equal(scene.asset, undefined, 'the scene must not name the full image');
 // An image no record visible to Bora mentions: the GM can fetch it, Bora cannot.
 const secretImg = await gm.evaluate(async () => {
   const c = new OffscreenCanvas(10, 10); c.getContext('2d')!.fillRect(0, 0, 5, 5);
@@ -131,7 +133,7 @@ const secretImg = await gm.evaluate(async () => {
 assert.equal(await fetchAs(gm, secretImg), 200);
 assert.notEqual(await fetchAs(bora, secretImg), 200);
 assert.equal(await bora.evaluate(async () => (await fetch('/asset', { method: 'POST', body: 'x' })).status), 403);
-step('GM harita yükledi; oyuncu haritayı alabiliyor, kendisine görünmeyen bir görseli alamıyor ve görsel yükleyemiyor');
+step('GM harita yükledi; oyuncu harita karolarını alabiliyor, kendisine görünmeyen bir görseli alamıyor ve görsel yükleyemiyor');
 
 const addToken = async (p: Page, name: string, hidden = false) => {
   await p.fill('[data-ext="tokens"] input[name=name]', name);
@@ -173,6 +175,52 @@ await until(async () => Object.values(await tokensOf(bora)).some(t => t.name ===
 await gm.locator('[data-ext="tokens"] li', { hasText: 'GIZLI-ORK' }).locator('button:has-text("gizle")').click();
 await until(async () => !Object.values(await tokensOf(bora)).some(t => t.name === 'GIZLI-ORK'), 'hidden again: removed from Bora');
 step("GM tokenı gösterdi, Bora gördü; yeniden gizleyince Bora'nın ekranından kalktı");
+
+// Fog: no fogged pixel, and no token in fog, ever reaches Bora.
+const red = await gm.evaluate(async () => {
+  const c = new OffscreenCanvas(1600, 1200), g = c.getContext('2d')!;
+  g.fillStyle = '#7a9a5a'; g.fillRect(0, 0, 1600, 1200);
+  g.fillStyle = '#ff0000'; g.fillRect(320, 20, 160, 160);   // fogged, but in a tile that is partly revealed
+  g.fillRect(1200, 800, 200, 200);                          // fogged, in a fully fogged tile
+  return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+});
+const boraImages: Buffer[] = [];
+bora.on('response', async r => { if (r.url().includes('/asset/') && r.ok()) boraImages.push(await r.body()); });
+// Fog goes on over the current map, then the GM loads the next map: it must arrive fully fogged.
+await gm.locator('[data-ext="fog"] input[name=on]').check();
+await until(() => gm.evaluate(() => !!(window as any).alice.state.fog?.fog?.state?.on), 'fog on');
+await gm.locator('[data-ext="fog"] button[name=allShow]').click();
+await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length > 0), 'old map revealed');
+await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'red.png', mimeType: 'image/png', buffer: Buffer.from(red) });
+await until(() => gm.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 12 && (window as any).alice.state.fog.fog.state.rev === (window as any).alice.state.map.scene.current.rev), 'new map tiled, fog caught up');
+await until(async () => Object.keys(await tokensOf(bora)).length === 1, 'tokens in fog vanish for Bora');
+assert.deepEqual(Object.values(await tokensOf(bora)).map(t => t.name), ['Bora'], 'Bora keeps only their own token');
+assert.equal(await bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length), 0, 'no map tile while all is fogged');
+// GM reveals the top-left 300×300 by dragging with the "alan aç" tool.
+await gm.locator('[data-ext="fog"] button[value=show]').click();
+const tl = await gm.evaluate(async () => (await (window as any).alice.use('map')).toScreen(5, 5));
+const br = await gm.evaluate(async () => (await (window as any).alice.use('map')).toScreen(295, 295));
+await gm.mouse.move(tl.x, tl.y); await gm.mouse.down(); await gm.mouse.move(br.x, br.y, { steps: 4 }); await gm.mouse.up();
+await gm.locator('[data-ext="fog"] button[value=""]').click();
+await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.fog?.fogtiles ?? {}).length === 1), 'Bora gets the masked tile');
+await new Promise(r => setTimeout(r, 800));
+const source = await gm.evaluate(() => (window as any).alice.state.map.source.current.asset);
+assert.notEqual(await fetchAs(bora, source), 200, 'Bora fetched the full map');
+assert.ok(!boraFrames.join('\n').includes(source), "the full map's hash reached Bora");
+const sharp = (await import('sharp')).default;
+let checked = 0;
+for (const buf of boraImages) {
+  const { data, info } = await sharp(buf).raw().toBuffer({ resolveWithObject: true });
+  for (let i = 0; i < data.length; i += info.channels) assert.ok(!(data[i] > 200 && data[i + 1] < 80 && data[i + 2] < 80), 'a fogged (red) pixel reached Bora');
+  checked++;
+}
+assert.ok(checked >= 1);
+step(`Sis: GM alan açtı; Bora'ya inen ${checked} görselin hiçbir pikseli sisli alandan değil, tam harita ve sisteki tokenlar ona hiç ulaşmadı`);
+
+await gm.locator('[data-ext="fog"] button[name=allShow]').click();
+await until(async () => Object.keys(await tokensOf(bora)).length === 2, 'tokens come back when revealed');
+await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 12), 'all tiles after reveal all');
+step('GM hepsini açtı: tokenlar ve haritanın tamamı Bora\'ya geldi');
 
 // A throwing extension, and a live replacement of dice, installed while everyone is connected.
 await srv.table.install({ manifest: { name: 'bad', version: '1.0.0' }, rules: `export default { commands: { go() { throw new Error('boom'); } } }`,

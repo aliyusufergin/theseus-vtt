@@ -6,9 +6,8 @@ import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Table, type TableOptions } from '../core/table.ts';
 import { Store } from '../core/store.ts';
-import type { User } from '../core/types.ts';
-import { Assets, MAX_ASSET_BYTES } from './assets.ts';
-import { projectOps } from '../core/visibility.ts';
+import type { ClientOp, Projection, User } from '../core/types.ts';
+import { Assets, MAX_ASSET_BYTES } from '../core/assets.ts';
 import { Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
 
@@ -22,21 +21,39 @@ const HEADERS = {
 };
 
 export async function startServer(o: ServerOptions) {
-  const table = new Table(new Store(o.dataDir), o.table);
-  const ids = new Identity(o.dataDir);
   const assets = new Assets(o.dataDir);
+  const table = new Table(new Store(o.dataDir), { ...o.table, assets });
+  const ids = new Identity(o.dataDir);
   for (const r of await readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
 
-  const conns = new Map<WebSocket, User>();
+  // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).
+  const conns = new Map<WebSocket, { user: User; seen: Set<string> }>();
   const send = (ws: WebSocket, m: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
+  const key = (ext: string, coll: string, id: string) => `${ext}\0${coll}\0${id}`;
+  const keysOf = (p: Projection) => new Set(Object.entries(p).flatMap(([e, cs]) => Object.entries(cs).flatMap(([c, rs]) => Object.keys(rs).map(i => key(e, c, i)))));
 
   table.onCommit = c => {
-    for (const [ws, user] of conns) {
-      const ops = projectOps(user, c.ext, c.ops, c.before);
-      if (ops.length) send(ws, { t: 'delta', ops });
+    for (const [ws, conn] of conns) {
+      const out: ClientOp[] = [];
+      if (c.refilter) {
+        // Visibility rules changed: recompute everything this user may hold, send the difference.
+        const p = table.projection(conn.user), now = keysOf(p);
+        const changed = new Set(c.ops.map(o => key(c.ext, o.coll, o.id)));
+        for (const [e, cs] of Object.entries(p)) for (const [cl, rs] of Object.entries(cs)) for (const [i, data] of Object.entries(rs))
+          if (!conn.seen.has(key(e, cl, i)) || changed.has(key(e, cl, i))) out.push({ op: 'put', ext: e, coll: cl, id: i, data });
+        for (const k of conn.seen) if (!now.has(k)) { const [e, cl, i] = k.split('\0'); out.push({ op: 'del', ext: e, coll: cl, id: i }); }
+        conn.seen = now;
+      } else {
+        for (const op of c.ops) {
+          const k = key(c.ext, op.coll, op.id), rec = table.state.exts[c.ext]?.[op.coll]?.[op.id];
+          if (rec && table.visible(conn.user, c.ext, op.coll, op.id, rec)) { out.push({ op: 'put', ext: c.ext, coll: op.coll, id: op.id, data: rec.data }); conn.seen.add(k); }
+          else if (conn.seen.delete(k)) out.push({ op: 'del', ext: c.ext, coll: op.coll, id: op.id });
+        }
+      }
+      if (out.length) send(ws, { t: 'delta', ops: out });
     }
   };
-  table.onStatus = s => { for (const [ws, user] of conns) if (user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
+  table.onStatus = s => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
   const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
 
@@ -89,16 +106,17 @@ export async function startServer(o: ServerOptions) {
   wss.on('connection', ws => {
     let inFlight = 0;
     const welcome = (user: User, token?: string) => {
-      conns.set(ws, user);
+      const state = table.projection(user);
+      conns.set(ws, { user, seen: keysOf(state) });
       send(ws, {
-        t: 'welcome', me: user, token, state: table.projection(user), exts: uiList(), users: ids.users(),
+        t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
         ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey } } : {}),
       });
     };
     ws.on('message', raw => {
       let m: any;
       try { m = JSON.parse(String(raw)); } catch { ws.close(1003, 'bad json'); return; }
-      const user = conns.get(ws);
+      const user = conns.get(ws)?.user;
       if (!user) {
         if (m.t === 'hello') {
           const u = ids.byGmKey(m.gmKey) ?? ids.byToken(m.token);
@@ -137,7 +155,7 @@ export async function startServer(o: ServerOptions) {
     close: () => new Promise<void>(r => {
       clearInterval(beat);
       for (const ws of wss.clients) ws.terminate();
-      wss.close(); table.close(); http.close(() => r());
+      wss.close(); table.close(); http.close(() => r()); http.closeAllConnections(); // idle keep-alive connections would hold close() open
     }),
   };
 }

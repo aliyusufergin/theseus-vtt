@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { writeAtomic } from '../core/store.ts';
+import { writeAtomic } from './store.ts';
 
 export const MAX_ASSET_BYTES = 50 * 1024 * 1024;
 

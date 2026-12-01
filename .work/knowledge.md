@@ -21,6 +21,9 @@
 ## Eklenti biçimi
 - Klasörde `manifest.json` (`name`, `version`, `rules`, `ui`, `slot`: `main` ya da `side`). `rules`: `export default { commands: { ad(ctx, args) {…} } }`, sunucuda çalışır. `ui`: `export default function mount(el, table)`, tarayıcıda kendi paneline yerleşir. İkisi de esbuild ile paketlenir; TypeScript ve npm kullanılabilir. Arayüz tipleri `src/core/ui-api.ts`'te. Örnekler: `extensions/dice`, `extensions/map`, `extensions/tokens`.
 - Eklentiler birbirini `table.use('map')` ile kullanır: `mount` `{ api }` döndürür. Harita eklentisinin API'si çizim katmanı (`addLayer`) ve işaretçi girişi (`onPointer`) verir; tokenlar böyle çiziliyor.
+- **Kural API'si:** `commands`; `react(ctx, change)`, başka eklentinin kaydedilmiş değişikliğine tepki; `see(user, rec, own)`, oyuncular için ek görünürlük kuralı (hızlı olmalı, sadece kayda ve kendi verisine bakmalı; hata verirse kayıt gizlenir). `ctx.ext(ad)` başka eklentinin verisini okur, `ctx.images.tile/mask` büyük görsel işini çekirdekte yapar. Bir komutun ve tepkilerinin sonucu istemcilere hep birlikte gider; ara durum asla gönderilmez.
+- **Sis kuralı:** sis açıkken, sayısal `x, y` (ve isteğe bağlı `w, h`) taşıyan her kayıt, tamamen açık alanda değilse oyuncuya gitmez (sahibi hariç). `rev` taşıyan kayıt, sisin bildiği haritaya ait değilse gitmez. Haritada konumu olan yeni bir eklenti bu kurala kendiliğinden uyar.
+- **Native npm paketleri** (ör. sharp) eklentiye paketlenemez, çünkü kurallar tek bir modül olarak yükleniyor. Böyle iş çekirdeğin `ctx` fonksiyonu olur.
 - **Görsel erişimi:** GM her görseli indirir; oyuncu bir görseli ancak kendisine görünen bir kayıt o görselin hash'ini içeriyorsa indirebilir. Gizli bir görselin hash'i oyuncuya hiç gitmemeli, çünkü hash'i bilen oyuncu onu kendi yazdığı bir kayda (ör. zar notu) koyup görseli indirebilir.
 
 ## Performans
