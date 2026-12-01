@@ -1,0 +1,40 @@
+// Shared shapes for the authoritative table, its log, and what clients receive.
+
+export type Role = 'gm' | 'player';
+export interface User { id: string; name: string; role: Role }
+
+/** Who may see a record. 'all', or a list of user ids. The GM always sees everything. */
+export type Visibility = 'all' | string[];
+
+export interface Rec { data: unknown; visibleTo: Visibility }
+
+/** What an extension may emit. There is no namespace field: an extension can only write its own data. */
+export type Op =
+  | { op: 'put'; coll: string; id: string; data: unknown; visibleTo: Visibility }
+  | { op: 'del'; coll: string; id: string };
+
+/** One extension's data: collection -> id -> record. */
+export type ExtState = Record<string, Record<string, Rec>>;
+
+export interface TableState {
+  exts: Record<string, ExtState>;
+  /** Installed extension -> version, as recorded in the log. */
+  installed: Record<string, string>;
+}
+
+export type LogEntry =
+  | { seq: number; at: number; kind: 'ops'; ext: string; v: string; by: string; ops: Op[] }
+  | { seq: number; at: number; kind: 'install'; ext: string; v: string };
+
+/** A change as one client sees it, already filtered for that client. */
+export type ClientOp =
+  | { op: 'put'; ext: string; coll: string; id: string; data: unknown }
+  | { op: 'del'; ext: string; coll: string; id: string };
+
+/** A client's view: ext -> coll -> id -> data. */
+export type Projection = Record<string, Record<string, Record<string, unknown>>>;
+
+export interface Manifest { name: string; version: string; rules?: string; ui?: string }
+export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string }
+
+export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped'; reason?: string };

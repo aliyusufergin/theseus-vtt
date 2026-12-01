@@ -1,0 +1,103 @@
+// HTTP + WebSocket front of one table. Every message to a client goes through the
+// visibility projection; nothing else writes to a socket.
+import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { Table, type TableOptions } from '../core/table.ts';
+import { Store } from '../core/store.ts';
+import type { User } from '../core/types.ts';
+import { projectOps } from '../core/visibility.ts';
+import { Identity } from './identity.ts';
+import { readExtensions } from './extensions.ts';
+
+export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions }
+
+const HEADERS = {
+  // frame-src 'none' stops extension iframes from navigating to leak data; srcdoc frames still load.
+  'content-security-policy': "frame-src 'none'; object-src 'none'; base-uri 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+};
+
+export async function startServer(o: ServerOptions) {
+  const table = new Table(new Store(o.dataDir), o.table);
+  const ids = new Identity(o.dataDir);
+  for (const r of readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+
+  const conns = new Map<WebSocket, User>();
+  const send = (ws: WebSocket, m: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
+
+  table.onCommit = c => {
+    for (const [ws, user] of conns) {
+      const ops = projectOps(user, c.ext, c.ops, c.before);
+      if (ops.length) send(ws, { t: 'delta', ops });
+    }
+  };
+  table.onStatus = s => { for (const [ws, user] of conns) if (user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
+  table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: table.uis() }); };
+
+  const files: Record<string, [string, string]> = {
+    '/': ['index.html', 'text/html; charset=utf-8'],
+    '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
+  };
+  const http: Server = createServer((req, res) => {
+    const f = files[new URL(req.url ?? '/', 'http://x').pathname];
+    if (!f || req.method !== 'GET') { res.writeHead(404).end(); return; }
+    res.writeHead(200, { ...HEADERS, 'content-type': f[1] }).end(readFileSync(join(o.clientDir, f[0])));
+  });
+
+  const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
+  wss.on('connection', ws => {
+    let inFlight = 0;
+    const welcome = (user: User, token?: string) => {
+      conns.set(ws, user);
+      send(ws, {
+        t: 'welcome', me: user, token, state: table.projection(user), exts: table.uis(),
+        ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey } } : {}),
+      });
+    };
+    ws.on('message', raw => {
+      let m: any;
+      try { m = JSON.parse(String(raw)); } catch { ws.close(1003, 'bad json'); return; }
+      const user = conns.get(ws);
+      if (!user) {
+        if (m.t === 'hello') {
+          const u = ids.byGmKey(m.gmKey) ?? ids.byToken(m.token);
+          return u ? welcome(u) : send(ws, { t: 'denied' });
+        }
+        if (m.t === 'join') {
+          const j = ids.join(m.joinKey, m.name);
+          return j ? welcome(j.user, j.token) : send(ws, { t: 'denied' });
+        }
+        if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });
+        return;
+      }
+      if (m.t === 'cmd') {
+        // One client cannot flood the shared queue: at most 20 of its commands wait at a time.
+        if (inFlight >= 20) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok fazla komut, biraz bekle' });
+        inFlight++;
+        table.command(user, String(m.ext), String(m.name), m.args)
+          .then(r => send(ws, { t: 'ack', cid: m.cid, ...r }))
+          .catch(e => send(ws, { t: 'ack', cid: m.cid, ok: false, error: String(e?.message ?? e) }))
+          .finally(() => inFlight--);
+      }
+    });
+    ws.on('close', () => conns.delete(ws));
+  });
+
+  // App-level heartbeat so browsers notice a silently dead connection and reconnect.
+  const beat = setInterval(() => { for (const ws of wss.clients) send(ws, { t: 'ping' }); }, 15000);
+
+  await new Promise<void>(r => http.listen(o.port, o.host ?? '0.0.0.0', r));
+  const port = (http.address() as any).port as number;
+  return {
+    port, table, ids, http,
+    close: () => new Promise<void>(r => {
+      clearInterval(beat);
+      for (const ws of wss.clients) ws.terminate();
+      wss.close(); table.close(); http.close(() => r());
+    }),
+  };
+}

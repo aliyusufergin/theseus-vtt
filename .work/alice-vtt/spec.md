@@ -87,19 +87,18 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
   Kutu küçük bir arayüzün arkasında tutulur, böylece ileride değiştirilebilir. Gerekçesi: `spikes/sandbox/RESULTS.md`.
 - **"Dene ve geri al" mekanizması:** olay kaydı ve snapshot'lar. Her olay, onu üreten eklentiyle ve eklentinin sürümüyle etiketlenir.
-- **Eklentiler şema ve migration bildirir.** Şemada her alanın görünürlüğü de bulunur.
+- **Görünürlük kayıt başına:** eklenti bir kaydı yazarken kimin görebileceğini söyler (`'all'` ya da kullanıcı listesi; GM hepsini görür). Şema ve migration bildirimi henüz yok; kalıcı şema değişikliği gereken ilk eklentiyle gelecek.
 - **Ajan bağlantısı:** ajan, MCP/CLI üzerinden şunlara erişir: sürüme uygun dokümanlar, elle yazılmış kısa bir AGENTS.md, tip kontrolünden geçen örnekler, saniyeler içinde koşan headless bir sahte masa, ve test masasına kurma.
 - **Paylaşım:** git, npm ya da dosya ile.
 - **Oyuncuların internetten bağlanması:** tünel ya da kendi sunucun gibi basit bir yol. Yöntem henüz açık.
 
 ## Route
 
-1. **Çekirdek iskeleti, tek bir eklentiyle uçtan uca.** Sunucu otoriter durum, komut ve olay akışı, görünürlük projeksiyonu, olay kaydı ve snapshot'lar, eklenti yükleyici ve kapalı kutu. Bu katmanların hepsi tek bir eklentiyle (zar) uçtan uca çalıştırılır.
-2. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
-3. **Grupla ilk gerçek oturum.** **MILESTONE**
-4. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
-5. **Dayanıklılık ve dışa aktarım.** Bozuk eklenti senaryoları, dışa aktarım.
-6. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
+2. **Grupla ilk gerçek oturum.** **MILESTONE**
+3. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
+4. **Dayanıklılık ve dışa aktarım.** Bozuk eklenti senaryoları, dışa aktarım.
+5. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: çizim tarafının sorunu; gerçek cihazda ölçülmeli,

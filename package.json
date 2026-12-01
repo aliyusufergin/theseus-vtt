@@ -1,0 +1,28 @@
+{
+  "name": "alice-vtt",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node scripts/build.mjs && node dist/server/main.js",
+    "test": "node scripts/build.mjs && node --test \"dist/test/*.test.js\"",
+    "test:e2e": "node scripts/build.mjs && node dist/test-e2e/e2e.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "quickjs-emscripten": "^0.32.0",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/ws": "^8.18.2",
+    "playwright": "^1.65.1",
+    "typescript": "^7.0.2"
+  }
+}
