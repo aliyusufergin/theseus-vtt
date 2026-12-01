@@ -1,0 +1,1 @@
+- Kapalı kutu denemesi: kutu kalıyor; worker + bekçi, CSP'li iframe, büyük veri kutu dışında (spikes/sandbox/RESULTS.md).
