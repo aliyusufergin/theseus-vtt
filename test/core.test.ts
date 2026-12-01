@@ -296,7 +296,7 @@ test('assets: a player cannot unlock an image by writing its hash into something
   const sharp = (await import('sharp')).default;
   const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#ff0000' } }).png().toBuffer();
   const up = await (await fetch(base + '/asset', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: png })).json();
-  const j = srv.ids.join(srv.ids.joinKey, 'Bora')!;
+  const j = srv.ids.join(srv.ids.joinKey, 'Bora') as { user: User; token: string };
   const get = () => fetch(`${base}/asset/${up.hash}`, { headers: { authorization: 'Bearer ' + j.token } }).then(r => r.status);
   assert.equal(await get(), 404);
   await srv.table.command(j.user, 'chat', 'say', { text: up.hash });
@@ -304,4 +304,29 @@ test('assets: a player cannot unlock an image by writing its hash into something
   assert.equal(await get(), 404);
   assert.equal((await fetch(`${base}/asset/${up.hash}`, { headers: { authorization: 'Bearer ' + srv.ids.gmKey } })).status, 200);
   await srv.close();
+});
+
+test('server survives hostile input: null message, oversized frame, bad JSON, bad request line', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const { connect } = await import('node:net');
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir(), extDir: 'extensions', clientDir: 'dist/client' });
+  const url = `ws://127.0.0.1:${srv.port}/ws`;
+  const hit = (payload: string) => new Promise<void>(res => { const w = new WebSocket(url); w.on('open', () => w.send(payload)); w.on('close', () => res()); w.on('error', () => res()); setTimeout(() => { w.terminate(); res(); }, 1000); });
+  await hit('null'); await hit('42'); await hit('{bad'); await hit('x'.repeat(70 * 1024)); await hit(JSON.stringify({ t: 'cmd', ext: 'dice', name: '__defineGetter__' }));
+  await new Promise<void>(res => { const s = connect(srv.port, '127.0.0.1', () => s.write('GET http://[ HTTP/1.1\r\nHost: x\r\n\r\n')); s.on('data', () => s.end()); s.on('close', () => res()); s.on('error', () => res()); });
+  assert.equal((await fetch(`http://127.0.0.1:${srv.port}/`)).status, 200, 'still serving');
+  await srv.close();
+});
+
+test('rejoining with the same name returns the same identity, unless that player is online', async () => {
+  const { Identity } = await import('../src/server/identity.ts');
+  const ids = new Identity(dir());
+  const a = ids.join(ids.joinKey, 'Bora') as { user: User; token: string };
+  const again = ids.join(ids.joinKey, '  bora ') as { user: User; token: string };
+  assert.equal(again.user.id, a.user.id, 'same name (any case, extra spaces) is the same player');
+  assert.deepEqual(ids.join(ids.joinKey, 'Bora', new Set([a.user.id])), { error: 'Bu adla biri zaten masada' });
+  assert.deepEqual(ids.join(ids.joinKey, 'gm'), { error: 'Bu ad kullanılamaz' });
+  assert.equal(ids.join('wrong-key', 'Cem'), undefined);
+  assert.equal(ids.users().length, 2);
 });

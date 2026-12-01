@@ -49,7 +49,7 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
    - *Nasıl kontrol edilir:* oyuncu tarayıcısının ağ trafiği ve tuttuğu veri incelenir.
 3. **Yerleşik özellikler gerçekten eklenti.** Harita, token, zar, sohbet ve sis eklenti olarak duruyor; çekirdekte bunlara özel kod yok.
    - *Nasıl kontrol edilir:* kod okunur. Ayrıca zar eklentisi, aynı adla kaydedilen başka bir eklentiyle canlı bir masada değiştirilir.
-3. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
+2. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
    - ajan özelliği yazar ve test masasında dener,
    - GM tarayıcıda şunları görür: senaryo sonuçları (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle) ve durum değişiklikleri,
    - GM onaylar ve özellik canlı masada çalışır.
@@ -74,19 +74,17 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 - **Görünürlük kayıt başına:** eklenti bir kaydı yazarken kimin görebileceğini söyler (`'all'` ya da kullanıcı listesi; GM hepsini görür). Şema ve migration bildirimi henüz yok; kalıcı şema değişikliği gereken ilk eklentiyle gelecek.
 - **Ajan bağlantısı:** ajan, MCP/CLI üzerinden şunlara erişir: sürüme uygun dokümanlar, elle yazılmış kısa bir AGENTS.md, tip kontrolünden geçen örnekler, saniyeler içinde koşan headless bir sahte masa, ve test masasına kurma.
 - **Paylaşım:** git, npm ya da dosya ile.
-- **Oyuncuların internetten bağlanması:** tünel ya da kendi sunucun gibi basit bir yol. Yöntem henüz açık.
+- **Oyuncuların internetten bağlanması:** Cloudflare Quick Tunnel (`npm start -- --tunnel`); kullanıcı seçti. Adres her açılışta değişir; oyuncular aynı adla eski kimliklerine döner.
 
 ## Route
 
-1. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
-2. **Grupla ilk gerçek oturum.** **MILESTONE**
-3. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
-4. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş, hata fırlatan eklenti senaryosu, dışa aktarım.
-5. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Grupla ilk gerçek oturum.** **MILESTONE**
+2. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
+3. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş, hata fırlatan eklenti senaryosu, dışa aktarım.
+4. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: çizim tarafının sorunu; gerçek cihazda ölçülmeli,
-- internet bağlantısı yöntemi,
 - kural API'sinin (gate / transform / notify) yeterince güçlü olup olmadığı.
 
 **Arka plan:** `survey.md`.

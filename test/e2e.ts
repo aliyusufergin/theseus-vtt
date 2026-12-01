@@ -118,7 +118,7 @@ await until(() => bora.evaluate(() => !!(window as any).alice.state.map?.scene?.
 const scene = await bora.evaluate(() => (window as any).alice.state.map.scene.current);
 assert.deepEqual([scene.width, scene.height], [1600, 1200]);
 const fetchAs = (p: Page, hash: string) => p.evaluate(async h => {
-  const cred = new URLSearchParams(location.hash.slice(1)).get('gm') ?? localStorage.getItem('alice-vtt:token');
+  const cred = localStorage.getItem('alice-vtt:gm') ?? localStorage.getItem('alice-vtt:token');
   return (await fetch('/asset/' + h, { headers: { authorization: 'Bearer ' + cred } })).status;
 }, hash);
 const tile = await bora.evaluate(() => Object.values((window as any).alice.state.map.tiles)[0] as any);
@@ -127,7 +127,7 @@ assert.equal(scene.asset, undefined, 'the scene must not name the full image');
 // An image no record visible to Bora mentions: the GM can fetch it, Bora cannot.
 const secretImg = await gm.evaluate(async () => {
   const c = new OffscreenCanvas(10, 10); c.getContext('2d')!.fillRect(0, 0, 5, 5);
-  const r = await fetch('/asset', { method: 'POST', headers: { authorization: 'Bearer ' + new URLSearchParams(location.hash.slice(1)).get('gm') }, body: await c.convertToBlob({ type: 'image/png' }) });
+  const r = await fetch('/asset', { method: 'POST', headers: { authorization: 'Bearer ' + localStorage.getItem('alice-vtt:gm') }, body: await c.convertToBlob({ type: 'image/png' }) });
   return (await r.json()).hash as string;
 });
 assert.equal(await fetchAs(gm, secretImg), 200);
@@ -232,6 +232,22 @@ assert.equal(await bora.locator('#notices').innerText(), '');
 await roll(bora, '1d8', { tap: true });
 await until(async () => (await text(gm)).includes('Bora: 1d8'), 'dice still works');
 step('Hata fırlatan eklenti canlı masaya kuruldu: oturum sürdü, GM uyarıldı, zar çalışıyor');
+
+// A new tunnel address is a new browser origin: same name, same identity (only when not online).
+const boraId0 = await bora.evaluate(() => (window as any).alice.me.id);
+const fresh = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
+await fresh.goto(base + joinHash);
+await fresh.fill('#name', 'bora'); await fresh.click('#join button');
+await fresh.waitForSelector('#error:not([hidden])');
+assert.match(await fresh.locator('#error').innerText(), /zaten masada/);
+await bora.close();
+await new Promise(r => setTimeout(r, 300));
+await fresh.reload();
+await fresh.fill('#name', 'bora'); await fresh.click('#join button');
+await fresh.waitForSelector('#conn[data-ok="1"]');
+assert.equal(await fresh.evaluate(() => (window as any).alice.me.id), boraId0);
+assert.ok(Object.values(await tokensOf(fresh)).some(t => t.name === 'Bora' && t.owner === boraId0), 'their token is still theirs');
+step('Boş bir tarayıcıdan aynı adla katılan Bora eski kimliğine ve tokenına döndü (o ad masadayken reddedildi)');
 
 await browser.close();
 await srv.close();

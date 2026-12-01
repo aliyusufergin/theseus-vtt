@@ -8,8 +8,10 @@ export interface PointerInfo { type: 'down' | 'move' | 'up'; x: number; y: numbe
 /** Images placed in map coordinates, loaded as they appear and released as they go. Also used by fog. */
 export function tileCache(table: TableUi, onLoad: () => void, disposed: () => boolean) {
   const have = new Map<string, { t: MapTile; bmp?: ImageBitmap }>();
+  let latest: Record<string, MapTile> = {}, retry = 0;
   return {
     set(next: Record<string, MapTile>) {
+      latest = next;
       for (const [id, e] of have) if (next[id]?.asset !== e.t.asset) { e.bmp?.close(); have.delete(id); }
       for (const [id, t] of Object.entries(next)) {
         if (have.has(id)) continue;
@@ -17,7 +19,12 @@ export function tileCache(table: TableUi, onLoad: () => void, disposed: () => bo
         have.set(id, e);
         table.asset(t.asset).then(b => createImageBitmap(b)).then(bmp => {
           if (disposed() || have.get(id) !== e) bmp.close(); else { e.bmp = bmp; onLoad(); }
-        }).catch(err => console.error('tile', id, err));
+        }).catch(err => {
+          // A failed download (network blip, phone asleep) is tried again shortly.
+          console.error('tile', id, err);
+          if (have.get(id) === e) have.delete(id);
+          if (!retry && !disposed()) retry = window.setTimeout(() => { retry = 0; this.set(latest); }, 3000);
+        });
       }
     },
     draw(g: CanvasRenderingContext2D) { for (const { t, bmp } of have.values()) if (bmp) g.drawImage(bmp, t.x, t.y, t.w, t.h); },

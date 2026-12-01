@@ -105,7 +105,8 @@ export class Table {
       const loaded = this.exts.get(ext);
       if (!loaded) return { ok: false, error: 'no such extension: ' + ext };
       if (loaded.failed) return { ok: false, error: `"${ext}" çalışmıyor: ${loaded.failed}` };
-      const fn = loaded.rules?.commands?.[name];
+      const cmds = loaded.rules?.commands;
+      const fn = cmds && Object.hasOwn(cmds, name) ? cmds[name] : undefined;
       if (typeof fn !== 'function') return { ok: false, error: `"${ext}" eklentisinde "${name}" komutu yok` };
       try { return await this.commandAndReactions(ext, user, name, fn, args); }
       finally { const out = this.outbox; this.outbox = []; for (const c of out) this.onCommit?.(c); }

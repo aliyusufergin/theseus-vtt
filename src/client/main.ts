@@ -4,8 +4,10 @@ import type { ClientOp, Projection, User } from '../core/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const hash = new URLSearchParams(location.hash.slice(1));
-const gmKey = hash.get('gm'), joinKey = hash.get('join');
-const TOKEN = 'alice-vtt:token';
+const TOKEN = 'alice-vtt:token', GMKEY = 'alice-vtt:gm';
+// The GM key leaves the address bar (screen sharing) and lives in this browser instead.
+if (hash.get('gm')) { localStorage.setItem(GMKEY, hash.get('gm')!); history.replaceState(null, '', location.pathname); }
+const gmKey = localStorage.getItem(GMKEY) && !hash.get('join') ? localStorage.getItem(GMKEY) : null, joinKey = hash.get('join');
 
 let ws: WebSocket | undefined, me: User | undefined, state: Projection = {}, retries = 0, lastMsg = Date.now();
 let uiKey = '', nextCid = 1;
@@ -60,10 +62,12 @@ function askName(sock: WebSocket) {
 
 function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'denied') {
-    if (!gmKey && localStorage.getItem(TOKEN)) { localStorage.removeItem(TOKEN); askName(sock); }
+    if (gmKey) { localStorage.removeItem(GMKEY); showError('GM anahtarı geçersiz.'); }
+    else if (localStorage.getItem(TOKEN)) { localStorage.removeItem(TOKEN); askName(sock); }
     else showError('Link geçersiz.');
     return;
   }
+  if (m.t === 'join-error') { showError(m.error); return; }
   if (m.t === 'welcome') {
     retries = 0; me = m.me; state = m.state; users = m.users ?? [];
     if (m.token) localStorage.setItem(TOKEN, m.token);
@@ -161,6 +165,11 @@ function command(ext: string, name: string, args: unknown): Promise<Result> {
 }
 
 // The server pings every 15 s; silence means the connection died without a close event.
+// A phone waking up: its socket may look open but be dead. Reconnect at once if we have been quiet.
+document.addEventListener('visibilitychange', () => {
+  const s = ws;
+  if (document.visibilityState === 'visible' && s?.readyState === WebSocket.OPEN && Date.now() - lastMsg > 16000) { s.onclose = null; s.close(); dropped(s); retries = 0; }
+});
 setInterval(() => {
   const s = ws;
   if (s?.readyState === WebSocket.OPEN && Date.now() - lastMsg > 40000) { s.onclose = null; s.close(); dropped(s); }

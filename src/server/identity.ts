@@ -33,10 +33,21 @@ export class Identity {
     return p && { id: p.id, name: p.name, role: 'player' };
   }
 
-  join(joinKey: unknown, name: unknown): { user: User; token: string } | undefined {
+  /**
+   * Join with the player link. A name that already exists and is not online gets that identity back
+   * (a new tunnel address means a new browser origin, so the old token is gone). Trust among friends.
+   */
+  join(joinKey: unknown, name: unknown, online: Set<string> = new Set()): { user: User; token: string } | { error: string } | undefined {
     if (joinKey !== this.meta.joinKey || typeof name !== 'string') return undefined;
-    const clean = name.trim().slice(0, 40);
-    if (!clean) return undefined;
+    const clean = name.trim().replace(/\s+/g, ' ').slice(0, 40);
+    if (!clean) return { error: 'Bir ad gir' };
+    if (clean.toLocaleLowerCase('tr') === 'gm') return { error: 'Bu ad kullanılamaz' };
+    const same = this.meta.players.find(p => p.name.toLocaleLowerCase('tr') === clean.toLocaleLowerCase('tr'));
+    if (same) {
+      if (online.has(same.id)) return { error: 'Bu adla biri zaten masada' };
+      return { user: { id: same.id, name: same.name, role: 'player' }, token: same.token };
+    }
+    if (this.meta.players.length >= 50) return { error: 'Masa dolu' };
     const p = { id: 'p-' + randomUUID().slice(0, 8), name: clean, token: key() };
     this.meta.players.push(p); this.save();
     return { user: { id: p.id, name: p.name, role: 'player' }, token: p.token };

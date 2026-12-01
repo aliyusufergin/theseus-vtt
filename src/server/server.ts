@@ -70,7 +70,8 @@ export async function startServer(o: ServerOptions) {
     Object.values(cs).some(rs => Object.values(rs).some(d => !!d && typeof d === 'object' && (d as { asset?: unknown }).asset === hash)));
 
   const http: Server = createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    let path: string;
+    try { path = new URL(req.url ?? '/', 'http://x').pathname; } catch { res.writeHead(400).end(); return; }
     if (path === '/asset' && req.method === 'POST') {
       const user = userOf(req);
       if (user?.role !== 'gm') { res.writeHead(403).end(); return; }
@@ -105,7 +106,13 @@ export async function startServer(o: ServerOptions) {
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
   wss.on('connection', ws => {
+    // A misbehaving client (oversized frame, protocol error) must only lose its own connection.
+    ws.on('error', () => ws.terminate());
+    (ws as any).alive = true;
+    ws.on('pong', () => { (ws as any).alive = true; });
     let inFlight = 0;
+    // Commands per connection: bursts of 20, about 10 per second sustained.
+    let bucket = 20, last = Date.now();
     const welcome = (user: User, token?: string) => {
       const state = table.projection(user);
       conns.set(ws, { user, seen: keysOf(state) });
@@ -115,8 +122,12 @@ export async function startServer(o: ServerOptions) {
       });
     };
     ws.on('message', raw => {
+      try { onMessage(raw); } catch (e) { console.error('message handling failed:', e); ws.terminate(); }
+    });
+    const onMessage = (raw: unknown) => {
       let m: any;
       try { m = JSON.parse(String(raw)); } catch { ws.close(1003, 'bad json'); return; }
+      if (!m || typeof m !== 'object') { ws.close(1003, 'bad message'); return; }
       const user = conns.get(ws)?.user;
       if (!user) {
         if (m.t === 'hello') {
@@ -124,8 +135,11 @@ export async function startServer(o: ServerOptions) {
           return u ? welcome(u) : send(ws, { t: 'denied' });
         }
         if (m.t === 'join') {
-          const j = ids.join(m.joinKey, m.name);
+          // Rejoining under one's own name returns the old identity, but never while it is connected.
+          const online = new Set([...conns.values()].map(c => c.user.id));
+          const j = ids.join(m.joinKey, m.name, online);
           if (!j) return send(ws, { t: 'denied' });
+          if ('error' in j) return send(ws, { t: 'join-error', error: j.error });
           welcome(j.user, j.token);
           for (const other of conns.keys()) if (other !== ws) send(other, { t: 'users', users: ids.users() });
           return;
@@ -134,6 +148,10 @@ export async function startServer(o: ServerOptions) {
         return;
       }
       if (m.t === 'cmd') {
+        const now = Date.now();
+        bucket = Math.min(20, bucket + (now - last) / 100); last = now;
+        if (bucket < 1) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok hızlı, biraz bekle' });
+        bucket--;
         // One client cannot flood the shared queue: at most 20 of its commands wait at a time.
         if (inFlight >= 20) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok fazla komut, biraz bekle' });
         inFlight++;
@@ -142,12 +160,19 @@ export async function startServer(o: ServerOptions) {
           .catch(e => send(ws, { t: 'ack', cid: m.cid, ok: false, error: String(e?.message ?? e) }))
           .finally(() => inFlight--);
       }
-    });
+    };
     ws.on('close', () => conns.delete(ws));
   });
 
   // App-level heartbeat so browsers notice a silently dead connection and reconnect.
-  const beat = setInterval(() => { for (const ws of wss.clients) send(ws, { t: 'ping' }); }, 15000);
+  // Server side: protocol pings; a peer that has not answered since the last round is dropped.
+  const beat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!(ws as any).alive) { ws.terminate(); continue; }
+      (ws as any).alive = false; ws.ping();
+      send(ws, { t: 'ping' });
+    }
+  }, 15000);
 
   await new Promise<void>(r => http.listen(o.port, o.host ?? '0.0.0.0', r));
   const port = (http.address() as any).port as number;
