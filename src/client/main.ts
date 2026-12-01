@@ -12,9 +12,16 @@ let uiKey = '', nextCid = 1;
 type Result = { ok: boolean; error?: string };
 const pending = new Map<number, (r: Result) => void>();
 
-/** What an extension's UI module gets: `export default function mount(el, table) { … }`, optionally returning a cleanup. */
-interface Panel { el: HTMLElement; listeners: ((state: unknown, me: User) => void)[]; cleanup?: () => void }
+let users: User[] = [];
+
+/**
+ * An extension's UI module: `export default function mount(el, table) { … }`. It may return a
+ * cleanup function, or `{ api, cleanup }`; other extensions get that api with `await table.use(name)`.
+ */
+interface Panel { el: HTMLElement; v: string; slot: string; listeners: ((state: any, me: User) => void)[]; cleanup?: () => void; api?: unknown; ready: (api: unknown) => void; apiPromise: Promise<unknown> }
 const panels = new Map<string, Panel>(); // ext -> panel
+const cred = () => gmKey ?? localStorage.getItem(TOKEN) ?? '';
+const auth = () => ({ authorization: 'Bearer ' + cred() });
 
 function setConn(ok: boolean, text: string) { const c = $('conn'); c.dataset.ok = ok ? '1' : '0'; c.textContent = text; }
 function showError(text: string) { const e = $('error'); e.hidden = false; e.textContent = text; }
@@ -58,7 +65,7 @@ function onMessage(sock: WebSocket, m: any) {
     return;
   }
   if (m.t === 'welcome') {
-    retries = 0; me = m.me; state = m.state;
+    retries = 0; me = m.me; state = m.state; users = m.users ?? [];
     if (m.token) localStorage.setItem(TOKEN, m.token);
     $('join').hidden = true; $('error').hidden = true;
     $('me').textContent = `${me!.name} (${me!.role === 'gm' ? 'GM' : 'oyuncu'})`;
@@ -82,6 +89,7 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); p(m.ok ? { ok: true } : { ok: false, error: m.error }); } return; }
   if (m.t === 'ext-status' && m.status !== 'running') return notice(m);
   if (m.t === 'exts') return mountPanels(m.exts);
+  if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
 }
 
 function notice(s: { name: string; reason?: string }) {
@@ -90,28 +98,52 @@ function notice(s: { name: string; reason?: string }) {
   $('notices').append(d);
 }
 
-function mountPanels(exts: { name: string; v: string }[]) {
+function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side' }[]) {
   const key = JSON.stringify(exts);
   if (key === uiKey) return;
   uiKey = key;
-  for (const p of panels.values()) try { p.cleanup?.(); } catch (e) { console.error(e); }
-  panels.clear();
-  const root = $('panels');
-  root.replaceChildren();
+  // Keep panels whose extension did not change; remount the rest.
+  for (const [name, p] of panels) {
+    const e = exts.find(e => e.name === name);
+    if (e && p.v === e.v && p.slot === e.slot) continue;
+    try { p.cleanup?.(); } catch (err) { console.error(err); }
+    p.el.remove(); panels.delete(name);
+  }
   for (const e of exts) {
+    if (panels.has(e.name)) continue;
     const el = document.createElement('section');
-    el.className = 'panel'; el.dataset.ext = e.name;
-    root.append(el);
-    const panel: Panel = { el, listeners: [] };
+    el.className = 'panel ' + e.slot; el.dataset.ext = e.name;
+    $(e.slot).append(el);
+    let ready!: (api: unknown) => void;
+    const apiPromise = new Promise<unknown>(r => (ready = r));
+    const panel: Panel = { el, v: e.v, slot: e.slot, listeners: [], ready, apiPromise };
     panels.set(e.name, panel);
     const table = {
       get me() { return me; },
-      onState(cb: (state: unknown, me: User) => void) { panel.listeners.push(cb); if (me) cb(state[e.name] ?? {}, me); },
+      get users() { return users; },
+      onState(cb: (state: any, me: User) => void) { panel.listeners.push(cb); if (me) cb(state[e.name] ?? {}, me); },
       command: (name: string, args?: unknown) => command(e.name, name, args),
+      /** Another extension's UI api, once it has mounted. */
+      use: (name: string) => panels.get(name)?.apiPromise ?? Promise.reject(new Error(`"${name}" eklentisi yok`)),
+      /** Fetch an image you are allowed to see, as a Blob. */
+      asset: async (hash: string) => { const r = await fetch('/asset/' + hash, { headers: auth() }); if (!r.ok) throw new Error('asset ' + r.status); return r.blob(); },
+      /** GM only: store an image, get its hash. */
+      upload: async (file: Blob) => {
+        const r = await fetch('/asset', { method: 'POST', headers: auth(), body: file });
+        const j = await r.json().catch(() => ({ error: 'yükleme başarısız (' + r.status + ')' }));
+        if (j.error) throw new Error(j.error);
+        return j.hash as string;
+      },
     };
     import(`/ext/${e.name}.js?v=${encodeURIComponent(e.v)}`)
-      .then(mod => { if (panels.get(e.name) === panel) panel.cleanup = mod.default(el, table) ?? undefined; })
-      .catch(err => { el.textContent = `"${e.name}" arayüzü yüklenemedi: ${err}`; });
+      .then(mod => {
+        if (panels.get(e.name) !== panel) return;
+        const out = mod.default(el, table);
+        if (typeof out === 'function') panel.cleanup = out;
+        else if (out) { panel.cleanup = out.cleanup; panel.api = out.api; }
+        panel.ready(panel.api);
+      })
+      .catch(err => { console.error(err); el.textContent = `"${e.name}" arayüzü yüklenemedi: ${err}`; });
   }
 }
 
@@ -133,5 +165,8 @@ setInterval(() => {
   const s = ws;
   if (s?.readyState === WebSocket.OPEN && Date.now() - lastMsg > 40000) { s.onclose = null; s.close(); dropped(s); }
 }, 5000);
+
+// For tests and debugging: the current projection.
+(window as any).alice = { get state() { return state; }, get me() { return me; }, use: (name: string) => panels.get(name)?.apiPromise };
 
 connect();

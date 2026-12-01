@@ -12,7 +12,7 @@ export function applyEntry(state: TableState, e: LogEntry): void {
   else if (e.kind === 'install') state.installed[e.ext] = e.v;
 }
 
-export function writeAtomic(path: string, text: string) {
+export function writeAtomic(path: string, text: string | Buffer) {
   const tmp = path + '.tmp';
   writeFileSync(tmp, text);
   const fd = openSync(tmp, 'r'); fsyncSync(fd); closeSync(fd);

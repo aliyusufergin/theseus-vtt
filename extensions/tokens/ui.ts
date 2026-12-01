@@ -1,0 +1,113 @@
+// Draws tokens on the map and lets you drag the ones you may move. The side panel adds,
+// hides and removes tokens.
+import type { Mount, TableUi } from '../../src/core/ui-api.ts';
+import type { MapApi } from '../map/ui.ts';
+import type { Token } from './rules.ts';
+
+const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) => {
+  el.innerHTML = `
+    <style>
+      .tokens form { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
+      .tokens input[name=name] { width: 8rem; }
+      .tokens ul { list-style: none; padding: 0; margin: .5rem 0 0; }
+      .tokens li { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
+      .tokens .dot { width: .9rem; height: .9rem; border-radius: 50%; display: inline-block; }
+      .tokens .err { color: #c33; min-height: 1.2em; }
+      .tokens li button { margin-left: auto; }
+    </style>
+    <div class="tokens">
+      <strong>Tokenlar</strong>
+      <form>
+        <input name="name" placeholder="ad" aria-label="Token adı" maxlength="40">
+        <input name="color" type="color" value="#3b82f6" aria-label="Renk">
+        <label class="gm-only" hidden><input name="hidden" type="checkbox"> gizli</label>
+        <button>Ekle</button>
+      </form>
+      <div class="err"></div>
+      <ul></ul>
+    </div>`;
+  const form = el.querySelector('form')!, list = el.querySelector('ul')!, err = el.querySelector<HTMLElement>('.err')!;
+  const gmOnly = el.querySelector<HTMLElement>('.gm-only')!;
+  let tokens: Record<string, Token> = {};
+  const dragging = new Map<string, { x: number; y: number; pointer: number; dx: number; dy: number }>(); // local drag preview, until the server agrees
+  let map: MapApi | undefined;
+  const say = (r: { ok: boolean; error?: string }) => { err.textContent = r.ok ? '' : r.error ?? ''; return r; };
+  const canMove = (t: Token) => table.me?.role === 'gm' || t.owner === table.me?.id;
+
+  table.onState((s, me) => {
+    tokens = s.tokens ?? {};
+    gmOnly.hidden = me.role !== 'gm';
+    for (const [id, d] of dragging) if (d.pointer < 0 && tokens[id] && tokens[id].x === d.x && tokens[id].y === d.y) dragging.delete(id);
+    list.replaceChildren(...Object.entries(tokens).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, t]) => {
+      const li = document.createElement('li');
+      const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = t.color;
+      li.append(dot, t.name + (t.hidden ? ' (gizli)' : ''));
+      if (me.role === 'gm') {
+        const h = document.createElement('button'); h.textContent = t.hidden ? 'göster' : 'gizle';
+        h.onclick = () => table.command('setHidden', { id, hidden: !t.hidden }).then(say);
+        li.append(h);
+      }
+      if (canMove(t)) {
+        const rm = document.createElement('button'); rm.textContent = 'sil';
+        rm.onclick = () => table.command('remove', { id }).then(say);
+        li.append(rm);
+      }
+      return li;
+    }));
+    map?.redraw();
+  });
+
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const f = new FormData(form);
+    const size = map?.scene()?.grid || 70;
+    const c = map?.center() ?? { x: 0, y: 0 };
+    // Step right past tokens already sitting at the drop point.
+    while (Object.values(tokens).some(t => Math.hypot(t.x - c.x, t.y - c.y) < size)) c.x += size;
+    const r = say(await table.command('add', { name: f.get('name'), color: f.get('color'), hidden: f.get('hidden') === 'on', x: c.x, y: c.y, size }));
+    if (r.ok) (form.elements.namedItem('name') as HTMLInputElement).value = '';
+  };
+
+  const pos = (id: string, t: Token) => dragging.get(id) ?? t;
+  let offLayer = () => {}, offPointer = () => {};
+  table.use<MapApi>('map').then(m => {
+    map = m;
+    offLayer = m.addLayer(10, g => {
+      for (const [id, t] of Object.entries(tokens)) {
+        const { x, y } = pos(id, t), r = t.size / 2;
+        g.globalAlpha = t.hidden ? 0.5 : 1;
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+        g.fillStyle = t.color; g.fill();
+        g.lineWidth = Math.max(2, r * 0.08); g.strokeStyle = '#fff';
+        if (t.hidden) g.setLineDash([r * 0.2, r * 0.15]);
+        g.stroke(); g.setLineDash([]);
+        g.fillStyle = '#fff'; g.font = `bold ${r}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(t.name.slice(0, 1).toUpperCase(), x, y);
+        g.font = `${Math.max(10, r * 0.45)}px system-ui`; g.textBaseline = 'top';
+        g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeText(t.name, x, y + r + 2); g.fillText(t.name, x, y + r + 2);
+        g.globalAlpha = 1;
+      }
+    });
+    offPointer = m.onPointer(10, p => {
+      if (p.type === 'down') {
+        // Topmost token under the pointer that this user may move.
+        const hit = Object.entries(tokens).reverse().find(([id, t]) => canMove(t) && Math.hypot(p.x - pos(id, t).x, p.y - pos(id, t).y) <= t.size / 2);
+        if (!hit) return false;
+        const [id, t] = hit, at = pos(id, t);
+        dragging.set(id, { x: at.x, y: at.y, pointer: p.id, dx: p.x - at.x, dy: p.y - at.y });
+        return true;
+      }
+      const entry = [...dragging].find(([, d]) => d.pointer === p.id);
+      if (!entry) return;
+      const [id, d] = entry;
+      d.x = p.x - d.dx; d.y = p.y - d.dy;
+      if (p.type === 'up') {
+        d.pointer = -1; // keep showing the dropped position until the server's copy matches
+        table.command('move', { id, x: d.x, y: d.y }).then(r => { if (!say(r).ok) dragging.delete(id); m.redraw(); });
+      }
+      m.redraw();
+    });
+  });
+  return () => { offLayer(); offPointer(); };
+};
+export default mount;

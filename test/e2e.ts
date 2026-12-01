@@ -89,6 +89,74 @@ await roll(ayse, '1d4');
 await until(async () => (await text(bora)).includes('Ayşe: 1d4'), 'roll after restart');
 step('Sunucu yeniden başlatıldı: üç istemci kendiliğinden bağlandı, veri kaybı yok');
 
+// Map and tokens.
+const tokensOf = (p: Page) => p.evaluate(() => (window as any).alice.state.tokens?.tokens ?? {}) as Promise<Record<string, any>>;
+const png = await gm.evaluate(async () => {
+  const c = new OffscreenCanvas(1600, 1200), g = c.getContext('2d')!;
+  g.fillStyle = '#7a9a5a'; g.fillRect(0, 0, 1600, 1200);
+  return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
+});
+await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+await until(() => bora.evaluate(() => !!(window as any).alice.state.map?.scene?.current), 'Bora gets the scene');
+const scene = await bora.evaluate(() => (window as any).alice.state.map.scene.current);
+assert.deepEqual([scene.width, scene.height], [1600, 1200]);
+const fetchAs = (p: Page, hash: string) => p.evaluate(async h => {
+  const cred = new URLSearchParams(location.hash.slice(1)).get('gm') ?? localStorage.getItem('alice-vtt:token');
+  return (await fetch('/asset/' + h, { headers: { authorization: 'Bearer ' + cred } })).status;
+}, hash);
+assert.equal(await fetchAs(bora, scene.asset), 200);
+// An image no record visible to Bora mentions: the GM can fetch it, Bora cannot.
+const secretImg = await gm.evaluate(async () => {
+  const c = new OffscreenCanvas(10, 10); c.getContext('2d')!.fillRect(0, 0, 5, 5);
+  const r = await fetch('/asset', { method: 'POST', headers: { authorization: 'Bearer ' + new URLSearchParams(location.hash.slice(1)).get('gm') }, body: await c.convertToBlob({ type: 'image/png' }) });
+  return (await r.json()).hash as string;
+});
+assert.equal(await fetchAs(gm, secretImg), 200);
+assert.notEqual(await fetchAs(bora, secretImg), 200);
+assert.equal(await bora.evaluate(async () => (await fetch('/asset', { method: 'POST', body: 'x' })).status), 403);
+step('GM harita yükledi; oyuncu haritayı alabiliyor, kendisine görünmeyen bir görseli alamıyor ve görsel yükleyemiyor');
+
+const addToken = async (p: Page, name: string, hidden = false) => {
+  await p.fill('[data-ext="tokens"] input[name=name]', name);
+  if (hidden) await p.locator('[data-ext="tokens"] input[name=hidden]').setChecked(true);
+  await p.locator('[data-ext="tokens"] button:has-text("Ekle")').click();
+  await until(async () => Object.values(await tokensOf(p)).some(t => t.name === name), 'token ' + name);
+};
+await addToken(gm, 'Kurt');
+await addToken(gm, 'GIZLI-ORK', true);
+await addToken(bora, 'Bora');
+await until(async () => Object.keys(await tokensOf(gm)).length === 3, 'GM sees 3 tokens');
+assert.deepEqual(Object.values(await tokensOf(bora)).map(t => t.name).sort(), ['Bora', 'Kurt']);
+assert.ok(!boraFrames.join('\n').includes('GIZLI-ORK'), 'hidden token leaked to Bora');
+step("GM gizli bir token ekledi; Bora'nın ağ trafiğine hiç ulaşmadı");
+
+const idOf = async (p: Page, name: string) => Object.entries(await tokensOf(p)).find(([, t]) => t.name === name)![0];
+const screenOf = (p: Page, id: string) => p.evaluate(async id => {
+  const m = await (window as any).alice.use('map'); const t = (window as any).alice.state.tokens.tokens[id];
+  return m.toScreen(t.x, t.y);
+}, id);
+async function touchDrag(p: Page, from: { x: number; y: number }, dx: number, dy: number) {
+  const cdp = await p.context().newCDPSession(p);
+  const pt = (x: number, y: number) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from.x, from.y) });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(from.x + dx * i / 8, from.y + dy * i / 8) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+const boraId = await idOf(bora, 'Bora'), kurtId = await idOf(bora, 'Kurt');
+const before = (await tokensOf(gm))[boraId], kurtBefore = (await tokensOf(gm))[kurtId];
+await touchDrag(bora, await screenOf(bora, boraId), 60, 40);
+await until(async () => (await tokensOf(gm))[boraId].x > before.x + 20, 'GM sees Bora moved');
+await touchDrag(bora, await screenOf(bora, kurtId), 60, 40);
+await new Promise(r => setTimeout(r, 500));
+assert.deepEqual((await tokensOf(gm))[kurtId], kurtBefore, "Bora moved the GM's token");
+step("Bora telefonda parmakla kendi tokenını sürükledi, GM yeni konumu gördü; GM'in tokenını taşıyamadı");
+
+await gm.locator('[data-ext="tokens"] li', { hasText: 'GIZLI-ORK' }).locator('button:has-text("göster")').click();
+await until(async () => Object.values(await tokensOf(bora)).some(t => t.name === 'GIZLI-ORK'), 'revealed token reaches Bora');
+await gm.locator('[data-ext="tokens"] li', { hasText: 'GIZLI-ORK' }).locator('button:has-text("gizle")').click();
+await until(async () => !Object.values(await tokensOf(bora)).some(t => t.name === 'GIZLI-ORK'), 'hidden again: removed from Bora');
+step("GM tokenı gösterdi, Bora gördü; yeniden gizleyince Bora'nın ekranından kalktı");
+
 // A throwing extension, and a live replacement of dice, installed while everyone is connected.
 await srv.table.install({ manifest: { name: 'bad', version: '1.0.0' }, rules: `export default { commands: { go() { throw new Error('boom'); } } }`,
   ui: `export default function (el, table) { const b = document.createElement('button'); b.textContent = 'go'; b.onclick = () => table.command('go'); el.append(b); }` });

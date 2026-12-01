@@ -1,0 +1,43 @@
+// Manual look: starts a table, GM uploads a map and adds tokens, screenshots GM and phone.
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { chromium, devices } from 'playwright';
+import { startServer } from '../src/server/server.ts';
+
+const out = process.argv[2] ?? '.';
+const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: mkdtempSync(join(tmpdir(), 'look-')), extDir: 'extensions', clientDir: 'dist/client' });
+const base = `http://127.0.0.1:${srv.port}/`;
+const browser = await chromium.launch();
+const gm = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+gm.on('pageerror', e => console.error('pageerror', e));
+gm.on('console', m => { if (m.type() === 'error') console.error('console', m.text()); });
+await gm.goto(base + '#gm=' + srv.ids.gmKey);
+await gm.waitForSelector('#conn[data-ok="1"]');
+const png = await gm.evaluate(async () => {
+  const c = new OffscreenCanvas(2000, 1400), g = c.getContext('2d')!;
+  g.fillStyle = '#7a9a5a'; g.fillRect(0, 0, 2000, 1400);
+  g.fillStyle = '#556'; g.fillRect(300, 200, 600, 400); g.fillStyle = '#358'; g.beginPath(); g.arc(1400, 900, 250, 0, 7); g.fill();
+  const b = await c.convertToBlob({ type: 'image/png' });
+  return [...new Uint8Array(await b.arrayBuffer())];
+});
+await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png) });
+await gm.waitForFunction(() => (window as any).alice.state.map?.scene?.current);
+await gm.fill('[data-ext="map"] input[name=grid]', '100'); await gm.press('[data-ext="map"] input[name=grid]', 'Enter');
+for (const [name, hidden] of [['Ork', true], ['Kurt', false]] as const) {
+  await gm.fill('[data-ext="tokens"] input[name=name]', name);
+  await gm.locator('[data-ext="tokens"] input[name=hidden]').setChecked(hidden);
+  await gm.click('[data-ext="tokens"] button:has-text("Ekle")');
+}
+await gm.waitForFunction(() => Object.keys((window as any).alice.state.tokens?.tokens ?? {}).length === 2);
+const phone = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
+phone.on('pageerror', e => console.error('pageerror phone', e));
+await phone.goto(base + '#join=' + srv.ids.joinKey);
+await phone.fill('#name', 'Bora'); await phone.click('#join button');
+await phone.waitForSelector('#conn[data-ok="1"]');
+await phone.fill('[data-ext="tokens"] input[name=name]', 'Bora'); await phone.click('[data-ext="tokens"] button:has-text("Ekle")');
+await phone.waitForTimeout(800); await gm.waitForTimeout(300);
+await gm.screenshot({ path: join(out, 'gm.png') });
+await phone.screenshot({ path: join(out, 'phone.png') });
+console.log('phone sees tokens:', Object.values((await phone.evaluate(() => (window as any).alice.state.tokens?.tokens)) ?? {}).map((t: any) => t.name));
+await browser.close(); await srv.close();

@@ -24,6 +24,8 @@ export class Identity {
   get gmKey() { return this.meta.gmKey; }
   get joinKey() { return this.meta.joinKey; }
 
+  users(): User[] { return [this.gm, ...this.meta.players.map(p => ({ id: p.id, name: p.name, role: 'player' as const }))]; }
+
   byGmKey(k: unknown): User | undefined { return typeof k === 'string' && k === this.meta.gmKey ? this.gm : undefined; }
 
   byToken(t: unknown): User | undefined {

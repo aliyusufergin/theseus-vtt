@@ -114,9 +114,9 @@ export class Table {
     }));
   }
 
-  uis(): { name: string; v: string; ui: string }[] {
+  uis(): { name: string; v: string; slot: 'main' | 'side'; ui: string }[] {
     return [...this.exts.values()].filter(l => l.source.ui !== undefined && !l.failed)
-      .map(l => ({ name: l.source.manifest.name, v: this.state.installed[l.source.manifest.name], ui: l.source.ui! }));
+      .map(l => ({ name: l.source.manifest.name, v: this.state.installed[l.source.manifest.name], slot: l.source.manifest.slot === 'main' ? 'main' : 'side', ui: l.source.ui! }));
   }
 
   close() { if (this.sinceSnapshot > 0) this.store.snapshot(this.state, this.seq); }

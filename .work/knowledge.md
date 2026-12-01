@@ -19,7 +19,9 @@
 - **Ajanın "bitti" demesi doğrulama değildir.** Headless sahte masada senaryolar koşulur.
 
 ## Eklenti biçimi
-- Klasörde `manifest.json` (`name`, `version`, `rules`, `ui`). `rules`: `export default { commands: { ad(ctx, args) {…} } }`, sunucuda çalışır. `ui`: `export default function mount(el, table)`, tarayıcıda kendi paneline yerleşir. İkisi de esbuild ile paketlenir; TypeScript ve npm kullanılabilir. Örnek: `extensions/dice`.
+- Klasörde `manifest.json` (`name`, `version`, `rules`, `ui`, `slot`: `main` ya da `side`). `rules`: `export default { commands: { ad(ctx, args) {…} } }`, sunucuda çalışır. `ui`: `export default function mount(el, table)`, tarayıcıda kendi paneline yerleşir. İkisi de esbuild ile paketlenir; TypeScript ve npm kullanılabilir. Arayüz tipleri `src/core/ui-api.ts`'te. Örnekler: `extensions/dice`, `extensions/map`, `extensions/tokens`.
+- Eklentiler birbirini `table.use('map')` ile kullanır: `mount` `{ api }` döndürür. Harita eklentisinin API'si çizim katmanı (`addLayer`) ve işaretçi girişi (`onPointer`) verir; tokenlar böyle çiziliyor.
+- **Görsel erişimi:** GM her görseli indirir; oyuncu bir görseli ancak kendisine görünen bir kayıt o görselin hash'ini içeriyorsa indirebilir. Gizli bir görselin hash'i oyuncuya hiç gitmemeli, çünkü hash'i bilen oyuncu onu kendi yazdığı bir kayda (ör. zar notu) koyup görseli indirebilir.
 
 ## Performans
 - Kapalı kutu denemesinin ölçümleri `spikes/sandbox/RESULTS.md`'de (tarihçe). Hâlâ geçerli olan: harita boyutu darboğaz değil; yavaş CPU'da asıl maliyet görüş hesabı ve yazılımla çizim.
@@ -27,6 +29,7 @@
 ## Nasıl kontrol edilir
 - `npm test`: çekirdek testleri (gizli zar, yeniden başlatma, hatalı eklentiler), birkaç saniye.
 - `npm run test:e2e`: gerçek tarayıcıda GM ve iki oyuncu (biri telefon emülasyonunda); ağ trafiğinde sızıntı, yeniden yükleme, sunucunun yeniden başlatılması, canlı kurulan hatalı eklenti. Chromium kütüphaneleri için aşağıdaki Ortam bölümüne bak.
+- `node dist/test-e2e/look.js <klasör>`: GM ve telefon ekranının görüntüsünü alır (önce `npm run build`).
 - `npm run typecheck`. Masayı elle açmak için `npm start`; GM ve oyuncu linklerini yazdırır.
 
 ## Ortam

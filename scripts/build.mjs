@@ -10,5 +10,5 @@ copyFileSync('src/client/index.html', 'dist/client/index.html');
 if (existsSync('test')) {
   const tests = readdirSync('test').filter(f => f.endsWith('.test.ts')).map(f => 'test/' + f);
   if (tests.length) await build({ ...node, entryPoints: tests, outdir: 'dist/test' });
-  if (existsSync('test/e2e.ts')) await build({ ...node, entryPoints: ['test/e2e.ts'], outdir: 'dist/test-e2e' });
+  await build({ ...node, entryPoints: ['test/e2e.ts', 'test/look.ts'].filter(f => existsSync(f)), outdir: 'dist/test-e2e' });
 }

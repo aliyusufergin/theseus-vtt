@@ -34,7 +34,8 @@ export type ClientOp =
 /** A client's view: ext -> coll -> id -> data. */
 export type Projection = Record<string, Record<string, Record<string, unknown>>>;
 
-export interface Manifest { name: string; version: string; rules?: string; ui?: string }
+/** slot: where the UI goes. 'main' is the large central area (e.g. the map), 'side' (default) the side column. */
+export interface Manifest { name: string; version: string; rules?: string; ui?: string; slot?: 'main' | 'side' }
 /** rules: an ES module (server); ui: an ES module for the browser. Both already bundled. */
 export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string }
 

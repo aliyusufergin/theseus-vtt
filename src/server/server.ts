@@ -7,6 +7,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { Table, type TableOptions } from '../core/table.ts';
 import { Store } from '../core/store.ts';
 import type { User } from '../core/types.ts';
+import { Assets, MAX_ASSET_BYTES } from './assets.ts';
 import { projectOps } from '../core/visibility.ts';
 import { Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
@@ -23,6 +24,7 @@ const HEADERS = {
 export async function startServer(o: ServerOptions) {
   const table = new Table(new Store(o.dataDir), o.table);
   const ids = new Identity(o.dataDir);
+  const assets = new Assets(o.dataDir);
   for (const r of await readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
 
   const conns = new Map<WebSocket, User>();
@@ -35,15 +37,42 @@ export async function startServer(o: ServerOptions) {
     }
   };
   table.onStatus = s => { for (const [ws, user] of conns) if (user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
-  const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v }));
+  const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
 
   const files: Record<string, [string, string]> = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   };
+  const userOf = (req: { headers: Record<string, any> }) => {
+    const k = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
+    return ids.byGmKey(k) ?? ids.byToken(k);
+  };
+  /** A player may fetch an asset only if a record they can see mentions its hash. */
+  const mayFetch = (user: User, hash: string) => user.role === 'gm' || JSON.stringify(table.projection(user)).includes(hash);
+
   const http: Server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;
+    if (path === '/asset' && req.method === 'POST') {
+      const user = userOf(req);
+      if (user?.role !== 'gm') { res.writeHead(403).end(); return; }
+      const chunks: Buffer[] = []; let size = 0;
+      req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_ASSET_BYTES) { res.writeHead(413).end(); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => {
+        if (res.headersSent) return;
+        const r = assets.put(Buffer.concat(chunks));
+        res.writeHead('error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
+      });
+      return;
+    }
+    const asset = /^\/asset\/([0-9a-f]{64})$/.exec(path);
+    if (asset && req.method === 'GET') {
+      const user = userOf(req);
+      const a = user && mayFetch(user, asset[1]) ? assets.get(asset[1]) : undefined;
+      if (!a) { res.writeHead(user ? 404 : 403).end(); return; }
+      res.writeHead(200, { ...HEADERS, 'content-type': a.type, 'cache-control': 'private, max-age=31536000, immutable' }).end(a.buf);
+      return;
+    }
     const ui = /^\/ext\/([A-Za-z0-9_-]+)\.js$/.exec(path);
     if (ui && req.method === 'GET') {
       const u = table.uis().find(u => u.name === ui[1]);
@@ -62,7 +91,7 @@ export async function startServer(o: ServerOptions) {
     const welcome = (user: User, token?: string) => {
       conns.set(ws, user);
       send(ws, {
-        t: 'welcome', me: user, token, state: table.projection(user), exts: uiList(),
+        t: 'welcome', me: user, token, state: table.projection(user), exts: uiList(), users: ids.users(),
         ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey } } : {}),
       });
     };
@@ -77,7 +106,10 @@ export async function startServer(o: ServerOptions) {
         }
         if (m.t === 'join') {
           const j = ids.join(m.joinKey, m.name);
-          return j ? welcome(j.user, j.token) : send(ws, { t: 'denied' });
+          if (!j) return send(ws, { t: 'denied' });
+          welcome(j.user, j.token);
+          for (const other of conns.keys()) if (other !== ws) send(other, { t: 'users', users: ids.users() });
+          return;
         }
         if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });
         return;

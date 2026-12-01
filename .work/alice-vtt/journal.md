@@ -24,3 +24,5 @@
   - Kalanlar: otoriter durum, görünürlük filtresi, olay kaydı ve `ctx` API'si. Gizli bilgi garantisi, çekirdek ve yerleşik eklentiler içindir.
   - Done means 5 hata fırlatma ve geri almaya indi. Done means 4'ten "istenen yetkiler" çıktı, çünkü izin modeli yok.
   - Bitmiş çekirdekte yeniden yapım gerekiyor; rotanın 1. maddesi oldu.
+
+- **2026-12-01, harita ve tokenlar.** Çizici Canvas 2D; sadece bir şey değişince çiziyor. Çizim harita eklentisinin içinde, yani WebGL'e geçmek çekirdeği etkilemez. Görsel erişimi "görünen bir kayıt hash'i içeriyorsa" kuralıyla; sis bunun üstüne kurulacak (GM'e tam harita, oyuncuya kendi kesilmiş parçaları). Tokenlar sürükleme bitince gönderiliyor; sürükleme sırasında gönderilmiyor, böylece log şişmiyor.

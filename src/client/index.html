@@ -5,16 +5,27 @@
 <title>Masa</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { margin: 0; }
-  header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .5rem 1rem; border-bottom: 1px solid #8884; }
+  html, body { margin: 0; height: 100%; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .4rem 1rem; border-bottom: 1px solid #8884; }
   #conn[data-ok="0"] { color: #c33; }
   #notices:empty, #links:empty { display: none; }
-  #notices { background: #c332; padding: .5rem 1rem; }
-  #links { padding: .5rem 1rem; font-size: .9rem; word-break: break-all; }
-  #panels { display: flex; flex-wrap: wrap; gap: 1rem; padding: 1rem; }
-  .panel { width: min(380px, 100%); min-height: 200px; border: 1px solid #8886; border-radius: 6px; padding: .75rem; box-sizing: border-box; }
+  #notices { background: #c332; padding: .4rem 1rem; }
+  #links { padding: .4rem 1rem; font-size: .85rem; word-break: break-all; }
   #join { padding: 2rem 1rem; }
   #join[hidden] { display: none; }
+  #table { flex: 1; display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
+  #main { position: relative; min-height: 0; overflow: hidden; }
+  #main:empty { display: none; }
+  #main:empty + #side { grid-column: 1 / -1; }
+  #side { overflow: auto; border-left: 1px solid #8884; }
+  .panel.main { position: absolute; inset: 0; }
+  .panel.side { padding: .75rem; border-bottom: 1px solid #8884; }
+  @media (max-width: 760px) {
+    body { height: auto; }
+    #table { grid-template-columns: 1fr; grid-template-rows: 62vh auto; }
+    #side { border-left: 0; }
+  }
 </style>
 <header><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span></header>
 <div id="notices"></div>
@@ -24,6 +35,6 @@
   <button>Katıl</button>
 </form>
 <p id="error" hidden></p>
-<main id="panels"></main>
+<div id="table"><main id="main"></main><aside id="side"></aside></div>
 <script type="module" src="/client.js"></script>
 </html>
