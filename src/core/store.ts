@@ -65,3 +65,12 @@ export class Store {
     writeAtomic(this.logPath, good.filter(Boolean).map(l => '\n' + l).join(''));
   }
 }
+
+/** A log kept in memory only: for tests and the agent's fake table. Starts from a copy of `from`. */
+export class MemoryStore {
+  entries: LogEntry[] = [];
+  constructor(private from: { state: TableState; seq: number } = { state: emptyState(), seq: 0 }) {}
+  load() { return structuredClone(this.from); }
+  append(e: LogEntry) { this.entries.push(structuredClone(e)); }
+  snapshot() {}
+}

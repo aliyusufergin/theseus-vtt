@@ -3,13 +3,23 @@
 // process (the user's decision); the table only keeps one extension's error from ending the session.
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import type { ExtensionSource, ExtState, ExtStatus, LogEntry, Op, Projection, Rec, TableState, User } from './types.ts';
-import { Store, applyEntry } from './store.ts';
+import { applyEntry } from './store.ts';
 import { canSee } from './visibility.ts';
 import { validName, validateOps } from './validate.ts';
 import type { Assets } from './assets.ts';
 import { Images, type Rect, type Tile } from './images.ts';
 
-export interface TableOptions { snapshotEvery?: number; assets?: Assets }
+export interface TableOptions {
+  snapshotEvery?: number;
+  assets?: Assets;
+  /** Replaceable for tests and the fake table, so scenarios are repeatable. */
+  random?: (sides: number) => number;
+  now?: () => number;
+  newId?: () => string;
+}
+
+/** Where the table keeps its log. Store writes to disk; MemoryStore (tests, the fake table) does not. */
+export interface LogStore { load(): { state: TableState; seq: number }; append(e: LogEntry): void; snapshot(state: TableState, seq: number): void }
 
 /** A committed change. refilter: visibility rules changed, so every client's view must be recomputed. */
 export interface Commit { ext: string; ops: Op[]; refilter: boolean }
@@ -56,14 +66,20 @@ export class Table {
   private sinceSnapshot = 0;
   private snapshotEvery: number;
   private images?: Images;
+  private random: (sides: number) => number;
+  private now: () => number;
+  private newId: () => string;
   /** Commits of the command in progress; clients hear about them only once its reactions are done too. */
   private outbox: Commit[] = [];
   onCommit?: (c: Commit) => void;
   onStatus?: (s: ExtStatus) => void;
   onUiChange?: () => void;
 
-  constructor(private store: Store, opts: TableOptions = {}) {
+  constructor(private store: LogStore, opts: TableOptions = {}) {
     this.snapshotEvery = opts.snapshotEvery ?? 200;
+    this.random = opts.random ?? (sides => randomInt(1, Math.floor(sides) + 1));
+    this.now = opts.now ?? Date.now;
+    this.newId = opts.newId ?? randomUUID;
     if (opts.assets) this.images = new Images(opts.assets);
     ({ state: this.state, seq: this.seq } = store.load());
   }
@@ -192,6 +208,11 @@ export class Table {
     return out;
   }
 
+  /** The installed extensions that loaded, as their sources. */
+  sources(): ExtensionSource[] {
+    return [...this.exts.entries()].filter(([name]) => !name.startsWith('!')).map(([, l]) => l.source);
+  }
+
   statuses(): ExtStatus[] {
     return [...this.exts.values()].map(l => ({
       name: l.source.manifest.name, version: l.source.manifest.version,
@@ -222,9 +243,9 @@ export class Table {
     const ctx: Ctx & { done?: boolean } = {
       ...this.reader(ext),
       user: { ...user },
-      random: sides => randomInt(1, Math.floor(sides) + 1),
-      now: () => Date.now(),
-      newId: () => randomUUID(),
+      random: sides => this.random(sides),
+      now: () => this.now(),
+      newId: () => this.newId(),
       put: (coll, id, data, opts) => { late(); ops.push({ op: 'put', coll, id, data, visibleTo: opts?.visibleTo ?? 'all' }); },
       del: (coll, id) => { late(); ops.push({ op: 'del', coll, id }); },
       ext: name => this.reader(name),

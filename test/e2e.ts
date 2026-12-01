@@ -233,6 +233,34 @@ await roll(bora, '1d8', { tap: true });
 await until(async () => (await text(gm)).includes('Bora: 1d8'), 'dice still works');
 step('Hata fırlatan eklenti canlı masaya kuruldu: oturum sürdü, GM uyarıldı, zar çalışıyor');
 
+// An agent proposes an extension from the command line; the GM approves it in the browser.
+// Not execFileSync: the server runs in this process and must keep answering.
+const { execFile } = await import('node:child_process');
+const propose = () => new Promise<string>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', 'examples/initiative', '--data', dataDir], (e, out) => e ? rej(e) : res(out)));
+const proposeOut = await propose();
+assert.match(proposeOut, /onay bekliyor/);
+await gm.waitForSelector('.proposal');
+const proposal = gm.locator('.proposal');
+assert.match(await proposal.innerText(), /initiative 0\.1\.0: yeni/);
+assert.match(await proposal.innerText(), /12\/12 tuttu/);
+assert.match(await proposal.innerText(), /Canı 0 olan canavarın sırası gelince/);
+assert.equal(await bora.locator('.proposal').count(), 0, 'players never see proposals');
+assert.ok(!boraFrames.some(f => f.includes('proposal')), 'nor receive them');
+await proposal.locator('button', { hasText: 'Kur' }).click();
+await until(() => bora.locator('[data-ext="initiative"]').count().then(n => n === 1), 'approved extension reaches Bora');
+await until(() => gm.locator('.proposal').count().then(n => n === 0), 'proposal gone after approval');
+const gmUser = { id: 'gm', name: 'GM', role: 'gm' as const };
+assert.deepEqual(await srv.table.command(gmUser, 'initiative', 'add', { name: 'Goblin', init: 12, monster: true, hp: 4321 }), { ok: true });
+await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
+assert.ok(!boraFrames.some(f => f.includes('4321')), 'monster hp never reaches Bora');
+// A second proposal, rejected: nothing changes.
+await propose();
+await gm.waitForSelector('.proposal');
+assert.match(await gm.locator('.proposal').innerText(), /0\.1\.0 sürümünün yerine geçer/);
+await gm.locator('.proposal button', { hasText: 'Reddet' }).click();
+await until(() => gm.locator('.proposal').count().then(n => n === 0), 'rejected proposal gone');
+step('Ajan komut satırından eklenti önerdi; GM tarayıcıda senaryoları gördü ve kurdu, Bora\'nın telefonuna geldi, canavar canı ona ulaşmadı; ikinci öneri reddedildi');
+
 // A new tunnel address is a new browser origin: same name, same identity (only when not online).
 const boraId0 = await bora.evaluate(() => (window as any).alice.me.id);
 const fresh = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();

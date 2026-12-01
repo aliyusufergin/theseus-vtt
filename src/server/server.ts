@@ -1,17 +1,21 @@
 // HTTP + WebSocket front of one table. Every message to a client goes through the
 // visibility projection; nothing else writes to a socket.
 import { createServer, type Server } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Table, type TableOptions } from '../core/table.ts';
-import { Store } from '../core/store.ts';
+import { Store, writeAtomic } from '../core/store.ts';
 import type { ClientOp, Projection, User } from '../core/types.ts';
 import { Assets, MAX_ASSET_BYTES } from '../core/assets.ts';
 import { Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
+import { Proposals } from './proposals.ts';
 
-export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions }
+const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
+
+/** proposalMs: how long a proposal's scenarios may run on the server (tests shorten it). */
+export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number }
 
 const HEADERS = {
   'content-security-policy': "object-src 'none'; base-uri 'none'",
@@ -24,7 +28,12 @@ export async function startServer(o: ServerOptions) {
   const assets = new Assets(o.dataDir);
   const table = new Table(new Store(o.dataDir), { ...o.table, assets });
   const ids = new Identity(o.dataDir);
-  for (const r of await readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  // Built-in extensions from the folder; ones the GM approved later (data/extensions) replace them by name.
+  const approved = Proposals.installed(o.dataDir);
+  const replaced = new Set(approved.map(r => r.ok ? r.source.manifest.name : r.folder));
+  for (const r of [...(await readExtensions(o.extDir)).filter(r => !replaced.has(r.ok ? r.source.manifest.name : r.folder)), ...approved])
+    r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  const proposals = new Proposals(o.dataDir, table, o.proposalMs);
 
   // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).
   const conns = new Map<WebSocket, { user: User; seen: Set<string> }>();
@@ -56,6 +65,7 @@ export async function startServer(o: ServerOptions) {
   table.onStatus = s => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
   const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
+  proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list() }); };
 
   const files: Record<string, [string, string]> = {
     '/': ['index.html', 'text/html; charset=utf-8'],
@@ -81,6 +91,20 @@ export async function startServer(o: ServerOptions) {
         if (res.headersSent) return;
         const r = assets.put(Buffer.concat(chunks));
         res.writeHead('error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
+      });
+      return;
+    }
+    if (path === '/proposals' && req.method === 'POST') {
+      // From the command line an agent runs: GM key required, since an approved extension runs with full rights.
+      if (userOf(req)?.role !== 'gm') { res.writeHead(403).end(); return; }
+      const chunks: Buffer[] = []; let size = 0;
+      req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_PROPOSAL_BYTES) { res.writeHead(413).end(); req.destroy(); } else chunks.push(c); });
+      req.on('end', async () => {
+        if (res.headersSent) return;
+        let r: unknown;
+        try { r = await proposals.create(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+        catch (e) { r = { error: String((e as Error)?.message ?? e) }; }
+        res.writeHead(r && typeof r === 'object' && 'error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
       });
       return;
     }
@@ -118,7 +142,7 @@ export async function startServer(o: ServerOptions) {
       conns.set(ws, { user, seen: keysOf(state) });
       send(ws, {
         t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
-        ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey } } : {}),
+        ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey }, proposals: proposals.list() } : {}),
       });
     };
     ws.on('message', raw => {
@@ -145,6 +169,12 @@ export async function startServer(o: ServerOptions) {
           return;
         }
         if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });
+        return;
+      }
+      if (m.t === 'proposal' && user.role === 'gm') {
+        const id = String(m.id);
+        if (m.action === 'reject') return proposals.reject(id);
+        if (m.action === 'approve') proposals.approve(id).then(r => send(ws, { t: 'proposal-result', id, ...r }), e => send(ws, { t: 'proposal-result', id, ok: false, error: String(e?.message ?? e) }));
         return;
       }
       if (m.t === 'cmd') {
@@ -176,11 +206,14 @@ export async function startServer(o: ServerOptions) {
 
   await new Promise<void>(r => http.listen(o.port, o.host ?? '0.0.0.0', r));
   const port = (http.address() as any).port as number;
+  // So the command line on this machine knows where the table is.
+  writeAtomic(join(o.dataDir, 'server.json'), JSON.stringify({ port }));
   return {
     port, table, ids, http,
     close: () => new Promise<void>(r => {
       clearInterval(beat);
       for (const ws of wss.clients) ws.terminate();
+      try { rmSync(join(o.dataDir, 'server.json')); } catch {}
       wss.close(); table.close(); http.close(() => r()); http.closeAllConnections(); // idle keep-alive connections would hold close() open
     }),
   };

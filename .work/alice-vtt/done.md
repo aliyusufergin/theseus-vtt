@@ -2,3 +2,4 @@
 - Çekirdek iskeleti, zar eklentisiyle uçtan uca: otoriter durum, kayıt başına görünürlük, olay kaydı + snapshot, worker'da QuickJS + bekçi, üç katmanlı iframe (`npm test`, `npm run test:e2e`).
 - Kutu çekirdekten çıkarıldı: eklentiler esbuild ile paketlenen sıradan modüller; hata fırlatan komut yakalanıp GM'e gösteriliyor, arayüz kendi paneline yerleşiyor (`npm test`, `npm run test:e2e`).
 - Temel eklentiler ve katılım: harita (karolu), token, sohbet, sis (sunucuda maskeli), GM/oyuncu linkleri, adla yeniden katılma, Cloudflare tüneli (`npm test`, `npm run test:e2e`, `test/tunnel-check.ts`).
+- Ajan yüzeyi: `AGENTS.md`, sahte masa ve senaryolar (`npm run ext -- test`), GM'e öneri (`npm run ext -- propose`), tarayıcıda onay kutusu, onaylananın kalıcı kurulumu; taze bir ajan sadece belgelerle `examples/initiative`'i yazdı (`npm test`, `npm run test:e2e`).

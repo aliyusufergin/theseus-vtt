@@ -1,0 +1,192 @@
+# Writing an alice-vtt extension
+
+You are adding a feature to a virtual tabletop for a game master (GM) who usually cannot read code. Everything on the table, including the built-in map, tokens, dice, chat and fog, is an extension. Your extension has the same powers as those, no more and no less.
+
+The GM speaks Turkish (unless they write to you otherwise). Anything they will read is in their language: UI text, error messages, scenario names.
+
+## The workflow
+
+1. **Write the extension** in a new folder, `workshop/<name>/`.
+2. **Write `scenarios.ts`** next to it (see "Scenarios" below).
+3. **Run** `npm run ext -- test workshop/<name>` until every scenario holds.
+   - It runs each scenario on a fresh in-memory table with every extension in `extensions/` installed, plus yours. It takes seconds.
+   - It prints what each scenario changed in the table's state: the net difference between the empty table and the table at the end, with who can see each record.
+4. **Run** `npm run typecheck` (it covers `workshop/`).
+5. **Propose it to the table:** `npm run ext -- propose workshop/<name>` (several folders go as one proposal).
+   - The table must be running on this machine (`npm start`).
+   - The table reruns your scenarios with the extensions it actually has installed.
+   - The GM sees each scenario's sentence, whether it held, and what it changed, and clicks "Kur" or "Reddet". Nothing reaches the live table before that.
+   - To change something after the GM rejected it, bump `version` and propose again.
+6. **Tell the GM** in plain words what the feature does and what to look at in the proposal. Saying "done" is not the check: the scenario run is.
+
+If the feature needs another feature that does not exist yet (for example an initiative tracker), write that as its own extension in its own folder, with its own scenarios. Test them together: `npm run ext -- test workshop/initiative workshop/skip-dead`.
+
+**Never edit `extensions/` or `src/`** to make your feature work. If the public API below cannot do what the feature needs, stop and tell the GM what is missing.
+
+## An extension's folder
+
+```
+workshop/<name>/
+  manifest.json   { "name": "<name>", "version": "0.1.0", "rules": "rules.ts", "ui": "ui.ts", "slot": "side" }
+  rules.ts        runs on the server: commands, reactions, visibility
+  ui.ts           runs in every browser at the table: a panel, and/or drawing on the map
+  scenarios.ts    the checks
+```
+
+Here is what each piece is for (`rules.ts` and `ui.ts` may import from each other and from other files in the folder):
+
+- **`name`:** letters, digits, `-` and `_`. It is also the extension's data namespace. Installing an extension under an existing name replaces that extension and keeps its data.
+- **`rules` and `ui`:** both optional. Both are bundled with esbuild, so TypeScript and pure-JS npm packages work. Native packages (like `sharp`) cannot be bundled; heavy work goes through `ctx` instead.
+- **`slot`:** `side` (default) is a panel in the side column; `main` is the large central area, which the map uses.
+
+Study the built-in examples in `extensions/`:
+
+- `dice`: the smallest one; has a hidden roll.
+- `chat`: whispers.
+- `tokens`: ownership, a hidden token, drawing on the map.
+- `fog`: the `react` and `see` hooks, server-side image work.
+- `examples/initiative`: written by an agent from one sentence of a GM's request ("track initiative, skip monsters at 0 hp, players must not see monster hp"); a good model for scenarios.
+
+## rules.ts
+
+```ts
+import type { Ctx } from '../../src/core/table.ts';
+
+export default {
+  commands: {
+    heal(ctx: Ctx, args: { id?: string; amount?: number }) {
+      if (ctx.user.role !== 'gm') return { error: 'Bunu sadece GM yapabilir' };
+      const m = ctx.get('monsters', String(args?.id));
+      if (!m) return { error: 'Böyle bir canavar yok' };
+      ctx.put('monsters', String(args.id), { ...m, hp: m.hp + Number(args.amount) }, { visibleTo: 'all' });
+    },
+  },
+};
+```
+
+The full API is the `Ctx` and `Rules` types in `src/core/table.ts`. They are the reference; this file is only a summary.
+
+**Commands**
+
+- The UI calls a command with `table.command('heal', args)`.
+- `args` comes from a browser, so check every field.
+- **Return `{ error: '…' }` for anything the user did wrong.** The message is shown to them, and everything the command wrote is discarded. Players should get the same error whether or not a hidden thing exists.
+- **Throwing is for bugs.** A throw is reported to the GM as a fault in your extension.
+- Commands run one at a time, in arrival order, and may be `async`. Await everything before returning: a write after the command has returned throws.
+
+**Data**
+
+- `ctx.put(coll, id, data, { visibleTo })` and `ctx.del(coll, id)` write only your own extension's data. **Without `visibleTo` the record goes to everyone.** Data is JSON, at most 64 KB per record. Every write is logged; that is what makes undo work.
+- **Never keep state in module variables.** It would not survive a restart or an undo.
+- `ctx.get`, `ctx.list`: read your own data.
+- `ctx.ext('tokens').get(...)`, `ctx.ext('tokens').list(...)`: read another extension's data, read-only, hidden records included.
+- `ctx.user`: who sent the command, `{ id, name, role: 'gm' | 'player' }`.
+- `ctx.random(sides)`, `ctx.now()`, `ctx.newId()`: use these, never `Math.random`, `Date.now` or your own ids. The fake table controls them so scenarios repeat.
+
+**Hooks**
+
+- **`react(ctx, change)`:** called after another extension's change is committed (`change.ext`, `change.ops`). It may write your own data. Example: "when a token's hp reaches 0, mark it dead."
+- **`see(user, rec, own)`:** an extra rule for what players may receive (the GM always receives everything). It is rarely needed, must be fast, and may look only at `rec` and your own data `own`.
+
+### Hidden information
+
+Hidden information must never reach a player's browser, not even in data the UI does not show.
+
+- **`visibleTo`** decides who receives a record: `'all'`, or a list of user ids. The GM always receives everything. **Choose `visibleTo` for every record:** secret notes, monster stats and hidden rolls are `[]` (GM only) or `[ctx.user.id]`.
+- **Fog** hides from players every record with numeric `x`, `y` (and optional `w`, `h`, in map pixels) that is not fully revealed, unless `data.owner === player id`. A record that has a place on the map should carry `x`, `y`, so fog hides it automatically.
+- **Images:** a player can download an image only if a record they receive has the image's hash in a field named exactly `asset`. Records a player writes must not contain an `asset` field.
+
+## ui.ts
+
+```ts
+import type { Mount, TableUi } from '../../src/core/ui-api.ts';
+
+const mount: Mount = (el, table: TableUi<{ monsters?: Record<string, { name: string; hp: number }> }>) => {
+  el.innerHTML = `<strong>Canavarlar</strong><ul></ul>`;
+  table.onState((state, me) => { /* re-render from state; state holds only what `me` may see */ });
+  return () => { /* cleanup when the panel is removed */ };
+};
+export default mount;
+```
+
+The full API is the `TableUi` type in `src/core/ui-api.ts`. The basics:
+
+- `table.onState(cb)`: your extension's data, as this user may see it. It is called immediately and on every change.
+- `table.command(name, args)`: run one of your commands. It resolves to `{ ok, error? }`; show `error` to the user.
+- `table.me`, `table.users`: who is at the table.
+- Keep the UI usable on a phone: tap targets, no hover-only controls.
+
+**Drawing on the map**
+
+```ts
+import type { MapApi } from '../map/ui.ts';
+
+const map = await table.use<MapApi>('map');
+map.addLayer(z, (g, view) => { /* draw in map pixels */ });
+map.onPointer(z, p => false);
+```
+
+- The map draws itself at z 0, fog at z 5, the grid at z 7, and tokens at z 10.
+- Call `map.redraw()` after your data changes.
+- Return the cleanup functions from `mount`.
+- See `extensions/tokens/ui.ts`.
+
+## Scenarios
+
+`scenarios.ts` exports a list of checks. The GM reads every `name` before deciding whether to install your extension, so each name is **one sentence in the GM's language, in the form "when this happens → this happens"**. Cover:
+
+- what the GM asked for,
+- what must not happen (a player doing a GM-only thing, a hidden thing leaking),
+- the obvious edge cases (zero, missing target, the same command twice).
+
+```ts
+import assert from 'node:assert/strict';
+import type { Scenario } from '../../src/agent/fake.ts';
+
+export default [
+  {
+    name: 'Canı 0 olan canavarın sırası gelince → sıra onu atlayıp sonrakine geçiyor',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'initiative', 'add', { name: 'Goblin', hp: 0 });
+      // …
+      assert.equal(t.get('initiative', 'turn', 'current').name, 'Ork');
+      assert.ok(!t.sees(ayse, 'initiative', 'hp', 'id-1'), 'oyuncu canavarın canını görmemeli');
+      assert.ok(!JSON.stringify(t.view(ayse)).includes('"hp"'), 'canı hiçbir kayıtta görmemeli');
+    },
+  },
+] satisfies Scenario[];
+```
+
+The fake table `t` (full API in `src/agent/fake.ts`):
+
+**Users**
+
+- `t.gm`: the GM.
+- `t.player('Ayşe')`: a player. Ids are `p-1`, `p-2`, … in order of first use.
+
+**Commands**
+
+- `await t.ok(user, ext, cmd, args)`: must succeed.
+- `await t.fails(user, ext, cmd, args)`: must be refused; returns the error text.
+- `await t.cmd(...)`: either way; returns `{ ok, error? }`.
+
+**Reading state**
+
+- `t.get(ext, coll, id)`, `t.list(ext, coll)`: data as the server holds it.
+- `t.sees(user, ext, coll, id)`, `t.view(user)`: what reaches that user's browser.
+
+**Controlling the table**
+
+- `t.dice(6, 1)`: the next `ctx.random` results.
+- `t.wait(ms)`: moves `ctx.now()` forward.
+- Ids from `ctx.newId()` are `id-1`, `id-2`, …
+- `await t.image(w, h)`: a plain image, e.g. for `map.setMap`.
+
+A scenario fails if:
+
+- it throws or an assertion fails,
+- any extension throws, in a command or in a reaction,
+- it does not finish within 10 seconds.
+
+The fake table runs the rules only. Check UI code by reading it carefully and keeping it simple. The GM sees it working once installed.

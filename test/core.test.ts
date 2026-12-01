@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, appendFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Table, type Commit } from '../src/core/table.ts';
 import { Store } from '../src/core/store.ts';
 import { readExtension, readExtensions } from '../src/server/extensions.ts';
 import type { ExtensionSource, ExtStatus, User } from '../src/core/types.ts';
+import { bundleScenarios, loadScenarios, runScenarios } from '../src/agent/scenarios.ts';
 
 const gm: User = { id: 'gm', name: 'GM', role: 'gm' };
 const ayse: User = { id: 'p-ayse', name: 'Ayşe', role: 'player' };
@@ -329,4 +330,105 @@ test('rejoining with the same name returns the same identity, unless that player
   assert.deepEqual(ids.join(ids.joinKey, 'gm'), { error: 'Bu ad kullanılamaz' });
   assert.equal(ids.join('wrong-key', 'Cem'), undefined);
   assert.equal(ids.users().length, 2);
+});
+
+test('fake table: every built-in example scenario holds', async () => {
+  const all = await readExtensions('extensions');
+  const sources = all.flatMap(r => r.ok ? [r.source] : []);
+  assert.equal(sources.length, all.length);
+  const scenarios = [];
+  for (const s of sources) { const b = await bundleScenarios(join('extensions', s.manifest.name)); if (b) scenarios.push({ ext: s.manifest.name, list: await loadScenarios(b) }); }
+  assert.ok(scenarios.length >= 4);
+  const results = await runScenarios(sources, scenarios);
+  assert.deepEqual(results.filter(r => !r.ok), []);
+});
+
+test('fake table: a wrong result and a throwing reaction each fail their scenario, with the reason', async () => {
+  const thrower = ext('thrower', `export default { react() { throw new Error('REACT-BOOM') } }`);
+  const results = await runScenarios([dice, thrower], [{ ext: 'dice', list: [
+    { name: 'wrong total', async run(t) { t.dice(1, 1); await t.ok(t.player('A'), 'dice', 'roll', { expr: '2d6' }); assert.equal(t.list('dice', 'rolls')[0].data.total, 3); } },
+    { name: 'reaction throws', async run(t) { await t.ok(t.player('A'), 'dice', 'roll', { expr: '1d6' }); } },
+  ] }]);
+  assert.equal(results[0].ok, false); assert.match(results[0].error!, /2 !== 3|Expected/);
+  assert.equal(results[1].ok, false); assert.match(results[1].error!, /thrower.*REACT-BOOM/);
+  assert.equal(results[1].changes.length, 1, 'the roll itself was still committed and is reported');
+});
+
+test('fake table: dice, clock and ids are repeatable', async () => {
+  const run = async () => (await runScenarios([dice], [{ ext: 'dice', list: [{ name: 'x', run: async t => { for (let i = 0; i < 5; i++) await t.ok(t.gm, 'dice', 'roll', { expr: '3d20' }); } }] }]))[0].changes;
+  assert.deepEqual(await run(), await run());
+});
+
+test('proposal: GM key required; scenarios rerun on the server; GM approves; stays installed after a restart', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const d = dir();
+  let srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' });
+  assert.equal(JSON.parse(readFileSync(join(d, 'server.json'), 'utf8')).port, srv.port);
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx, a) { if (ctx.user.role !== 'gm') return { error: 'GM only' }; ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
+  const scenarios = [{ ext: 'notes', code: `export default [{ name: 'GM not ekleyince → oyuncu görmüyor', async run(t) { await t.ok(t.gm, 'notes', 'add', { text: 'gizli' }); if (t.sees(t.player('A'), 'notes', 'notes', 'id-1')) throw new Error('leak'); } }]` }];
+  const post = (key: string, body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + key }, body: JSON.stringify(body) });
+
+  assert.equal((await post('nope', { sources: [notes], scenarios })).status, 403);
+  const p1 = await post(srv.ids.gmKey, { sources: [notes], scenarios: [] });
+  assert.equal(p1.status, 400, 'no scenarios, no proposal');
+
+  const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const inbox: any[] = [];
+  gm.on('message', m => inbox.push(JSON.parse(String(m))));
+  await new Promise(r => gm.on('open', r));
+  gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 100; i++) { const m = inbox.find(f); if (m) return m; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
+  assert.deepEqual((await until(m => m.t === 'welcome')).proposals, []);
+
+  const res = await post(srv.ids.gmKey, { sources: [notes], scenarios });
+  const p = await res.json();
+  assert.equal(res.status, 200);
+  assert.equal(p.results[0].ok, true);
+  assert.deepEqual(p.results[0].changes[0].visibleTo, []);
+  assert.deepEqual(p.exts, [{ name: 'notes', version: '0.1.0' }]);
+  assert.equal((await until(m => m.t === 'proposals' && m.list.length)).list[0].id, p.id);
+  assert.equal(srv.table.statuses().some(s => s.name === 'notes'), false, 'nothing installed before approval');
+
+  gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'approve' }));
+  await until(m => m.t === 'proposal-result');
+  assert.ok(srv.table.statuses().some(s => s.name === 'notes' && s.status === 'running'));
+  assert.deepEqual(await srv.table.command({ id: 'gm', name: 'GM', role: 'gm' }, 'notes', 'add', { text: 'x' }), { ok: true });
+  gm.close(); await srv.close();
+
+  srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' });
+  assert.ok(srv.table.statuses().some(s => s.name === 'notes' && s.status === 'running'), 'approved extension survives a restart');
+  // A proposal replacing a built-in says so.
+  const dice2 = { ...dice, manifest: { ...dice.manifest, version: '9.0.0' } };
+  const q = await (await post(srv.ids.gmKey, { sources: [dice2], scenarios: [{ ext: 'dice', code: `export default [{ name: 'x', run() {} }]` }] })).json();
+  assert.deepEqual(q.exts, [{ name: 'dice', version: '9.0.0', replaces: '0.2.0' }]);
+  await srv.close();
+});
+
+test('proposal scenarios run apart from the live table: no shared module state, a hang does not freeze it, bad files in data/extensions do not stop it', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const d = dir();
+  mkdirSync(join(d, 'extensions'), { recursive: true });
+  writeFileSync(join(d, 'extensions', 'null.json'), 'null');
+  writeFileSync(join(d, 'extensions', 'empty.json'), '{}');
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client', proposalMs: 1500 });
+  assert.ok(srv.table.statuses().some(s => s.status === 'stopped'), 'the GM sees the bad file');
+  const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
+  const counter: ExtensionSource = { manifest: { name: 'counter', version: '1.0.0' }, rules: `let n = 0; export default { commands: { inc(ctx) { n++; ctx.put('c', 'n', { n }); } } }` };
+  await srv.table.install(counter);
+  await srv.table.command(gmU, 'counter', 'inc', {});
+  const post = (body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify(body) }).then(r => r.json());
+  const probe: ExtensionSource = { manifest: { name: 'probe', version: '1.0.0' }, rules: `export default {}` };
+  const r1 = await post({ sources: [probe], scenarios: [{ ext: 'probe', code: `export default [{ name: 'inc five times', async run(t) { for (let i = 0; i < 5; i++) await t.ok(t.gm, 'counter', 'inc'); } }]` }] });
+  assert.equal(r1.results[0].ok, true);
+  await srv.table.command(gmU, 'counter', 'inc', {});
+  assert.equal((srv.table.state.exts.counter.c.n.data as any).n, 2, 'the live counter was not touched by the scenarios');
+
+  const started = Date.now();
+  const r2 = await post({ sources: [probe], scenarios: [{ ext: 'probe', code: `export default [{ name: 'hang', run() { while (true) {} } }]` }] });
+  assert.match(r2.error, /bitmedi/);
+  assert.ok(Date.now() - started < 5000);
+  assert.deepEqual(await srv.table.command(gmU, 'counter', 'inc', {}), { ok: true }, 'the table still answers');
+  await srv.close();
+  assert.ok(!existsSync(join(d, 'server.json')), 'no stale address after closing');
 });

@@ -76,6 +76,7 @@ function onMessage(sock: WebSocket, m: any) {
     setConn(true, 'bağlı');
     if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
+    if (m.proposals) showProposals(m.proposals);
     mountPanels(m.exts);
     for (const ext of panels.keys()) postState(ext);
     return;
@@ -93,6 +94,8 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); p(m.ok ? { ok: true } : { ok: false, error: m.error }); } return; }
   if (m.t === 'ext-status' && m.status !== 'running') return notice(m);
   if (m.t === 'exts') return mountPanels(m.exts);
+  if (m.t === 'proposals') return showProposals(m.list);
+  if (m.t === 'proposal-result') { if (!m.ok) notice({ name: 'öneri', reason: m.error }); return; }
   if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
 }
 
@@ -100,6 +103,63 @@ function notice(s: { name: string; reason?: string }) {
   const d = document.createElement('div');
   d.textContent = `"${s.name}" eklentisi: ${s.reason ?? ''}`;
   $('notices').append(d);
+}
+
+// Proposals: extensions an agent wrote, waiting for the GM. Shown in plain words, since the GM
+// decides without reading code: what the agent checked, and what changed on its test tables.
+interface Change { ext: string; coll: string; id: string; before?: unknown; after?: unknown; visibleTo?: 'all' | string[] }
+interface Proposal { id: string; exts: { name: string; version: string; replaces?: string }[]; results: { name: string; ok: boolean; error?: string; changes: Change[]; users: Record<string, string> }[] }
+
+function showProposals(list: Proposal[]) {
+  const box = $('proposals');
+  box.replaceChildren(...list.map(p => {
+    const el = document.createElement('section'); el.className = 'proposal'; el.dataset.id = p.id;
+    const h = document.createElement('h3'); h.textContent = 'Yeni özellik önerisi'; el.append(h);
+    const exts = document.createElement('ul');
+    for (const e of p.exts) li(exts, `${e.name} ${e.version}: ${e.replaces ? `şu an kurulu olan ${e.replaces} sürümünün yerine geçer` : 'yeni'}`);
+    const bad = p.results.filter(r => !r.ok).length;
+    const t = document.createElement('div');
+    t.textContent = `Ajanın denediği durumlar (${p.results.length - bad}/${p.results.length} tuttu):`;
+    if (bad) t.className = 'bad';
+    const rs = document.createElement('ul');
+    for (const r of p.results) {
+      const item = li(rs, `${r.ok ? '✓' : '✗'} ${r.name}`);
+      if (!r.ok) { item.className = 'bad'; li(item.appendChild(document.createElement('ul')), r.error ?? ''); }
+      if (r.changes.length) {
+        const d = document.createElement('details'), s = document.createElement('summary');
+        s.textContent = `masada değişenler (${r.changes.length})`; d.append(s);
+        for (const c of r.changes) { const line = document.createElement('div'); line.className = 'change'; line.textContent = describe(c, r.users); d.append(line); }
+        item.append(d);
+      }
+    }
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const yes = document.createElement('button'); yes.textContent = 'Kur';
+    const no = document.createElement('button'); no.textContent = 'Reddet';
+    const warn = document.createElement('small'); warn.textContent = 'Eklentiler tam yetkiyle çalışır; sadece güvendiğin kaynaktan geleni kur.';
+    yes.onclick = () => {
+      if (bad && !confirm('Bazı durumlar tutmadı. Yine de kurulsun mu?')) return;
+      yes.disabled = no.disabled = true;
+      ws?.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'approve' }));
+    };
+    no.onclick = () => ws?.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'reject' }));
+    actions.append(yes, no, warn);
+    el.append(exts, actions, t, rs);
+    return el;
+  }));
+}
+
+function li(parent: HTMLElement, text: string) { const i = document.createElement('li'); i.textContent = text; parent.append(i); return i; }
+
+/** One state change in words: "eklendi · initiative › turn · herkes görür · name: Goblin, hp: 0". */
+function describe(c: Change, names: Record<string, string>) {
+  const what = c.after === undefined ? 'silindi' : c.before === undefined ? 'eklendi' : 'değişti';
+  const who = c.visibleTo === undefined ? '' : c.visibleTo === 'all' ? ' · herkes görür'
+    : ' · sadece GM' + (c.visibleTo.length ? ' ve ' + c.visibleTo.map(id => names[id] ?? id).join(', ') : '') + ' görür';
+  const d = c.after ?? c.before;
+  const text = d && typeof d === 'object' && !Array.isArray(d)
+    ? Object.entries(d).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join(', ')
+    : JSON.stringify(d);
+  return `${what} · ${c.ext} › ${c.coll}${who} · ${text.length > 200 ? text.slice(0, 199) + '…' : text}`;
 }
 
 function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side' }[]) {

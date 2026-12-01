@@ -51,9 +51,21 @@ Bu linklerle ilgili bilinmesi gerekenler:
 
 Veri `data/` klasöründe durur. Sunucuyu kapatıp açınca masa kaldığı yerden devam eder.
 
+## Ajanla özellik eklemek
+
+Masaya yeni bir özelliği bir kodlama ajanına (Claude Code, Codex, pi vb.) anlatarak ekleyebilirsin:
+
+1. Masa açıkken (`npm start`), bu klasörde ajanı başlat ve ne istediğini sade bir dille anlat. Örnek: "İnisiyatif sırası takibi ekle; canı 0 olan canavarın sırası atlansın, canavarların canını oyuncular görmesin."
+2. Ajan `AGENTS.md`'yi okur, özelliği `workshop/` altında yazar ve sahte bir masada dener.
+3. Ajan özelliği masaya önerir. GM ekranının üstünde bir **Yeni özellik önerisi** kutusu çıkar. Kutuda ajanın denediği her durum tek cümleyle yazar ("şu olunca → şu oluyor"); yanında ✓ ya da ✗ ve o durumda masada nelerin değiştiği, kimin görebildiği görünür.
+4. **Kur**'a basarsan özellik hemen herkesin ekranına gelir; **Reddet**'e basarsan hiçbir şey değişmez.
+
+Kurulan özellikler `data/extensions/` altında saklanır ve sunucu yeniden başlayınca da kurulu kalır. Bir özelliği kaldırmak için şimdilik o klasördeki `<ad>.json` dosyasını silip sunucuyu yeniden başlat; aynı adlı yerleşik özellik varsa o geri gelir. Örnek, ajan yazımı bir eklenti: `examples/initiative`.
+
 ## Geliştirme
 
 - `npm test`: çekirdek testleri.
 - `npm run test:e2e`: tarayıcıda uçtan uca deneme (Playwright Chromium gerekir).
 - `npm run typecheck`: tip kontrolü.
-- **Eklenti biçimi:** `extensions/` altındaki örneklere bak. Her eklenti bir `manifest.json`, sunucuda çalışan `rules` ve tarayıcıda çalışan `ui` dosyasından oluşur.
+- `npm run ext -- test [klasör…]`: eklenti senaryolarını sahte masada koşar.
+- **Eklenti yazmak:** `AGENTS.md` (ajanlar ve insanlar için).

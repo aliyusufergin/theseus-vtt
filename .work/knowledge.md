@@ -19,13 +19,10 @@
 - **Ajanın "bitti" demesi doğrulama değildir.** Headless sahte masada senaryolar koşulur.
 
 ## Eklenti biçimi
-- Klasörde `manifest.json` (`name`, `version`, `rules`, `ui`, `slot`: `main` ya da `side`). `rules`: `export default { commands: { ad(ctx, args) {…} } }`, sunucuda çalışır. `ui`: `export default function mount(el, table)`, tarayıcıda kendi paneline yerleşir. İkisi de esbuild ile paketlenir; TypeScript ve npm kullanılabilir. Arayüz tipleri `src/core/ui-api.ts`'te. Örnekler: `extensions/dice`, `extensions/map`, `extensions/tokens`.
-- Eklentiler birbirini `table.use('map')` ile kullanır: `mount` `{ api }` döndürür. Harita eklentisinin API'si çizim katmanı (`addLayer`) ve işaretçi girişi (`onPointer`) verir; tokenlar böyle çiziliyor.
-- **Kural API'si:** `commands`; `react(ctx, change)`, başka eklentinin kaydedilmiş değişikliğine tepki; `see(user, rec, own)`, oyuncular için ek görünürlük kuralı (hızlı olmalı, sadece kayda ve kendi verisine bakmalı; hata verirse kayıt gizlenir). `ctx.ext(ad)` başka eklentinin verisini okur, `ctx.images.tile/mask` büyük görsel işini çekirdekte yapar. Bir komutun ve tepkilerinin sonucu istemcilere hep birlikte gider; ara durum asla gönderilmez.
-- **Sis kuralı:** sis açıkken, sayısal `x, y` (ve isteğe bağlı `w, h`) taşıyan her kayıt, tamamen açık alanda değilse oyuncuya gitmez (sahibi hariç). `rev` taşıyan kayıt, sisin bildiği haritaya ait değilse gitmez. Haritada konumu olan yeni bir eklenti bu kurala kendiliğinden uyar.
-- **Native npm paketleri** (ör. sharp) eklentiye paketlenemez, çünkü kurallar tek bir modül olarak yükleniyor. Böyle iş çekirdeğin `ctx` fonksiyonu olur.
-- **Görsel erişimi:** GM her görseli indirir. Oyuncu bir görseli ancak kendisine görünen bir kaydın `asset` alanı o görseli gösteriyorsa indirebilir. Görsele atıf yapan eklenti alanın adını `asset` koymalı. Oyuncunun yazdığı kayıtlara `asset` alanı konmamalı.
-- **Kapalı başarısızlık:** verisi olan bir eklenti yüklenemezse oyunculara hiçbir şey gitmez (bir görünürlük kuralı olabilir); GM nedenini görür. Komut döndükten sonra `ctx.put` hata verir.
+- Eklenti yazmanın tamamı (dosyalar, `ctx`, gizli bilgi kuralları, sis ve görsel kuralı, senaryolar) `AGENTS.md`'de; tek yer orası. `CLAUDE.md` onu da yükler.
+- Çekirdekte bilinmesi gerekenler: bir komutun ve tepkilerinin sonucu istemcilere hep birlikte gider, ara durum gönderilmez. Verisi olan bir eklenti yüklenemezse oyunculara hiçbir şey gitmez (kapalı başarısızlık). Kural modülleri tek modül olarak `data:` URL'den yüklenir; native paket giremez.
+
+- **Aynı kural metni aynı modül örneğidir.** Node `data:` URL ile yüklenen modülü URL'ye göre önbelleğe alır; aynı eklenti iki masaya kurulursa modül değişkenleri paylaşılır. Sahte masa bu yüzden her masada metne benzersiz bir yorum ekliyor, sunucudaki öneri senaryoları ise worker'da koşuyor.
 
 ## Performans
 - Kapalı kutu denemesinin ölçümleri `spikes/sandbox/RESULTS.md`'de (tarihçe). Hâlâ geçerli olan: harita boyutu darboğaz değil; yavaş CPU'da asıl maliyet görüş hesabı ve yazılımla çizim.
@@ -34,6 +31,9 @@
 - `npm test`: çekirdek testleri (gizli zar, yeniden başlatma, hatalı eklentiler), birkaç saniye.
 - `npm run test:e2e`: gerçek tarayıcıda GM ve iki oyuncu (biri telefon emülasyonunda); ağ trafiğinde sızıntı, yeniden yükleme, sunucunun yeniden başlatılması, canlı kurulan hatalı eklenti. Chromium kütüphaneleri için aşağıdaki Ortam bölümüne bak.
 - `node dist/test-e2e/look.js <klasör>`: GM ve telefon ekranının görüntüsünü alır (önce `npm run build`).
+- `npm run ext -- test [klasör…]`: eklentilerin senaryolarını sahte masada koşar (klasörsüz: `extensions/` içindekilerin hepsi).
+- `node dist/test-e2e/look-proposal.js <klasör>`: GM'in öneri onay ekranının görüntüsü.
+- Testlerde sunucu test süreciyle aynı süreçte çalışır: oradan komut satırı aracını `execFileSync` ile çağırmak sunucuyu kilitler; `execFile` kullan. `pkill -f` kendi kabuğunu da öldürebilir.
 - `npm run typecheck`. Masayı elle açmak için `npm start`; GM ve oyuncu linklerini yazdırır.
 
 ## Ortam

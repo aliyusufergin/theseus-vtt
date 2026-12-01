@@ -11,6 +11,15 @@
   #conn[data-ok="0"] { color: #c33; }
   #notices:empty, #links:empty { display: none; }
   #notices { background: #c332; padding: .4rem 1rem; }
+  #proposals:empty { display: none; }
+  #proposals { padding: .4rem 1rem; display: grid; gap: .6rem; max-height: 60vh; overflow: auto; }
+  .proposal { border: 2px solid #3b82f6; border-radius: 8px; padding: .6rem .8rem; }
+  .proposal h3 { margin: 0 0 .3rem; font-size: 1rem; }
+  .proposal ul { margin: .3rem 0; padding-left: 1.2rem; }
+  .proposal .bad { color: #c33; }
+  .proposal .change { font-size: .85rem; opacity: .85; overflow-wrap: anywhere; }
+  .proposal .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .4rem; }
+  .proposal .actions small { opacity: .75; }
   #links { padding: .4rem 1rem; font-size: .85rem; word-break: break-all; }
   #join { padding: 2rem 1rem; }
   #join[hidden] { display: none; }
@@ -29,6 +38,7 @@
 </style>
 <header><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span></header>
 <div id="notices"></div>
+<div id="proposals"></div>
 <div id="links"></div>
 <form id="join" hidden>
   <label>Adın: <input id="name" maxlength="40" required autocomplete="nickname"></label>

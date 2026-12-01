@@ -35,3 +35,15 @@
   - Bağımsız kontrolün düzelttirdikleri: ilk harita sis açılamadan oyunculara gidiyordu (sis artık haritasız da açılıyor); görsel kuralı sohbete yazılan bir hash'le aşılabiliyordu (artık sadece `asset` alanı); yüklenemeyen bir sis her şeyi açık bırakıyordu (artık oyuncular hiçbir şey görmüyor); ince ızgarada sis kaydı 64 KB'ı aşıyordu; geç yazmalar sessizce kayboluyordu.
 
 - **2026-12-01, internet ve oturum hazırlığı.** Kullanıcı Cloudflare Quick Tunnel'ı seçti. Gerçek tünelle bir kez denendi (kullanıcının izniyle): WebSocket çalışıyor; telefondan atılan zar GM'e 100–140 ms'de ulaştı. Tünel adresi her açılışta değiştiği için kimlik ada bağlandı: aynı adla gelen, o ad masada değilse eski kimliğine döner. Oturum öncesi kontrolün bulduğu çökme yolları (tek bir `null` mesajı, büyük frame, bozuk istek satırı) kapatıldı; komutlara bağlantı başına hız sınırı kondu.
+
+- **2026-12-01, gerçek oturum ertelendi (kullanıcının kararı).** Grupla oturum, son kontrolden önceye kaydı; Done means 1 değişmedi. Risk: oturumda çıkacak bir eksik eklenti API'sini değiştirirse, ajan dokümanları ve örnekler de değişir.
+
+- **2026-12-01, ajan yüzeyinin ilk parçası.**
+  - MCP yerine komut satırı (`npm run ext -- test`), çünkü her ajan kabuk çalıştırabiliyor.
+  - Sahte masa gerçek `Table`'ı bellekte çalıştırıyor; sadece kayıt, saat, zar ve kimlikler değişiyor. Böylece senaryo canlı masayla aynı kodu sınıyor ve her seferinde aynı sonucu veriyor.
+  - Senaryo, ajanın yazdığı `scenarios.ts`; adı GM'in okuyacağı "şu olunca → şu oluyor" cümlesi. Herhangi bir eklentinin hata fırlatması senaryoyu düşürür.
+  - Ajanın eklentisi `workshop/`'ta yazılır, `extensions/`'ta değil: oraya yazılan, sunucu yeniden başlayınca onaysız kurulurdu.
+  - Eklenti biçimi `AGENTS.md`'ye taşındı (tek yer); `CLAUDE.md` onu yükler.
+  - Öneri akışı: ajan `propose` der, sunucu senaryoları canlı masadaki eklentilerle yeniden koşar, GM tarayıcıda "Kur"/"Reddet" der. Onaylanan eklenti `data/extensions/<ad>.json`'da saklanır ve aynı adlı yerleşik eklentinin yerine geçer. Arada başka bir kurulum olduysa onay sonuçları yeniler ve GM'den yeniden onay ister.
+  - Taze bir ajan sadece `AGENTS.md` ile, tek cümlelik bir istekten 12 senaryolu inisiyatif eklentisini yazdı (`examples/initiative`). Belgedeki eksikleri (hata dönünce yazılanların atılması, varsayılan `visibleTo`'nun "herkes" olması vb.) onun eleştirisiyle kapandı.
+  - Bağımsız kontrolün bulduğu: sunucudaki senaryolar canlı eklentilerle aynı modül örneğini paylaşıyordu (Node `data:` URL'leri önbelleğe alıyor); reddedilen bir öneri bile canlı veriyi bozabiliyor, sonsuz döngü masayı dondurabiliyordu. Senaryolar artık worker'da koşuyor ve süre dolunca öldürülüyor; sahte masada her masa kendi modül kopyasını yüklüyor.

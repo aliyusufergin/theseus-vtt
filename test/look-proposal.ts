@@ -1,0 +1,21 @@
+// Screenshot of the GM's approval screen for a proposal: node dist/test-e2e/look-proposal.js <out-dir>
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { chromium, devices } from 'playwright';
+import { startServer } from '../src/server/server.ts';
+
+const out = process.argv[2] ?? '.';
+const dataDir = mkdtempSync(join(tmpdir(), 'alice-vtt-look-'));
+const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' });
+await new Promise<void>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', 'examples/initiative', '--data', dataDir], e => e ? rej(e) : res()));
+const browser = await chromium.launch();
+for (const [name, ctx] of [['gm-desktop', {}], ['gm-phone', devices['Pixel 7']]] as const) {
+  const p = await (await browser.newContext(ctx)).newPage();
+  await p.goto(`http://127.0.0.1:${srv.port}/#gm=${srv.ids.gmKey}`);
+  await p.waitForSelector('.proposal');
+  await p.locator('.proposal details').nth(1).evaluate(d => (d as HTMLDetailsElement).open = true);
+  await p.screenshot({ path: join(out, `proposal-${name}.png`), fullPage: true });
+}
+await browser.close(); await srv.close();

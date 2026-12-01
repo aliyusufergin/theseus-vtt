@@ -12,7 +12,8 @@
     "start": "node scripts/build.mjs && node dist/server/main.js",
     "test": "node scripts/build.mjs && node --test \"dist/test/*.test.js\"",
     "test:e2e": "node scripts/build.mjs && node dist/test-e2e/e2e.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "ext": "node scripts/build.mjs && node dist/agent/cli.js"
   },
   "dependencies": {
     "esbuild": "^0.28.2",
