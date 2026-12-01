@@ -432,3 +432,123 @@ test('proposal scenarios run apart from the live table: no shared module state, 
   await srv.close();
   assert.ok(!existsSync(join(d, 'server.json')), 'no stale address after closing');
 });
+
+test('rollback: the GM sees what would be lost, then the table, its files and later installs return to before the install; survives a restart', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const { readdirSync } = await import('node:fs');
+  const d = dir();
+  const opts = { port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' };
+  let srv = await startServer(opts);
+  const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
+  const post = (body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify(body) }).then(r => r.json());
+  const ok = (ext: string) => [{ ext, code: `export default [{ name: 'x', run() {} }]` }];
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }); } } }` };
+  const dice9 = { ...dice, manifest: { ...dice.manifest, version: '9.0.0' } };
+
+  const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const inbox: any[] = [];
+  gm.on('message', m => inbox.push(JSON.parse(String(m))));
+  await new Promise(r => gm.on('open', r));
+  gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 200; i++) { const k = inbox.findIndex(f); if (k >= 0) return inbox.splice(k, 1)[0]; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
+  await until(m => m.t === 'welcome');
+  const act = (id: string, action: string) => gm.send(JSON.stringify({ t: 'proposal', id, action }));
+
+  await srv.table.command(ayse, 'dice', 'roll', { expr: '1d6' });               // before: kept
+  const p1 = await post({ sources: [notes], scenarios: ok('notes') });
+  act(p1.id, 'approve'); assert.equal((await until(m => m.t === 'proposal-result')).ok, true);
+  await srv.table.command(ayse, 'dice', 'roll', { expr: '1d6' });               // after: lost
+  await srv.table.command(gmU, 'notes', 'add', { text: 'n' });                   // after: lost
+  const p2 = await post({ sources: [dice9], scenarios: ok('dice') });            // a later install, replacing a built-in
+  act(p2.id, 'approve'); assert.equal((await until(m => m.t === 'proposal-result')).ok, true);
+  await srv.table.command(ayse, 'dice', 'roll', { expr: '1d6' });               // after: lost
+  assert.equal(srv.table.statuses().find(s => s.name === 'dice')!.version, '9.0.0');
+  assert.deepEqual((await until(m => m.t === 'proposals' && m.installs.length === 2)).installs.map((i: any) => i.exts[0].name), ['notes', 'dice']);
+
+  act(p1.id, 'loss');
+  const loss = await until(m => m.t === 'loss');
+  assert.equal(loss.total, 3);
+  assert.deepEqual(loss.byExt, { dice: 2, notes: 1 });
+  assert.deepEqual(loss.installs.map((e: any) => e.name), ['notes', 'dice']);
+
+  act(p1.id, 'rollback');
+  assert.equal((await until(m => m.t === 'proposal-result')).ok, true);
+  const fresh = await until(m => m.t === 'welcome');
+  assert.equal(Object.keys(fresh.state.dice.rolls).length, 1, 'clients get the rolled-back view');
+  assert.equal(fresh.state.notes, undefined);
+  assert.deepEqual(fresh.installs, []);
+  assert.equal(srv.table.statuses().some(s => s.name === 'notes'), false);
+  assert.equal(srv.table.statuses().find(s => s.name === 'dice')!.version, '0.2.0', 'the built-in is back');
+  assert.deepEqual(readdirSync(join(d, 'extensions')), []);
+  const undone = readdirSync(join(d, 'undone')).sort();
+  assert.equal(undone.length, 2);
+  const tail = undone.find(f => f.endsWith('.jsonl'))!, files = undone.find(f => f.endsWith('-extensions.json'))!;
+  assert.ok(readFileSync(join(d, 'undone', tail), 'utf8').includes('"notes"'), 'the undone log entries are kept aside');
+  const kept = JSON.parse(readFileSync(join(d, 'undone', files), 'utf8'));
+  assert.ok(kept.files.notes.includes('"notes"') && kept.files.dice.includes('9.0.0'), 'so are the undone extensions');
+  assert.ok(!existsSync(join(d, 'rollback.json')));
+  const expected = structuredClone(srv.table.state);
+  gm.close(); await srv.close();
+
+  srv = await startServer(opts);
+  assert.deepEqual(srv.table.state, expected, 'the rollback is what the log says now');
+  assert.equal(srv.table.statuses().some(s => s.name === 'notes'), false);
+  assert.deepEqual(await srv.table.command(ayse, 'dice', 'roll', { expr: '1d6' }), { ok: true }, 'the table goes on');
+  await srv.close();
+});
+
+test('rollback never serves a player from a table without its visibility rules, even while modules load', async () => {
+  const { MemoryStore } = await import('../src/core/store.ts');
+  const t = new Table(new MemoryStore());
+  const hider = (tag: string): ExtensionSource => ({ manifest: { name: 'hider', version: '1.0.0' },
+    rules: `await new Promise(r => setTimeout(r, 150)); export default { commands: { put(ctx) { ctx.put('secret', 'x', { v: 'SECRET' }); } }, see: (u, rec) => rec.coll !== 'secret' } // ${tag}` });
+  await t.install(hider('a'));
+  const seq = await t.mark();
+  await t.command(gm, 'hider', 'put', {});
+  await t.command(gm, 'hider', 'put', {});
+  const back = t.rollback(seq, [hider('b')]);
+  let leaked = false;
+  const watch = setInterval(() => { if (JSON.stringify(t.projection(ayse)).includes('SECRET')) leaked = true; }, 2);
+  await back; clearInterval(watch);
+  assert.equal(leaked, false);
+  assert.equal(t.state.exts.hider?.secret, undefined);
+});
+
+test('a rollback cut short by a crash is finished when the server starts; a stale loss is refused', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const d = dir();
+  const opts = { port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' };
+  let srv = await startServer(opts);
+  const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx) { ctx.put('notes', ctx.newId(), { t: 1 }); } } }` };
+  const p = await (await fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [notes], scenarios: [{ ext: 'notes', code: `export default [{ name: 'x', run() {} }]` }] }) })).json();
+  const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const inbox: any[] = [];
+  gm.on('message', m => inbox.push(JSON.parse(String(m))));
+  await new Promise(r => gm.on('open', r));
+  gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 200; i++) { const k = inbox.findIndex(f); if (k >= 0) return inbox.splice(k, 1)[0]; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
+  gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'approve' }));
+  await until(m => m.t === 'proposal-result');
+  // The GM is told nothing will be lost; meanwhile a note is added; the rollback must not go ahead.
+  gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'loss' }));
+  assert.equal((await until(m => m.t === 'loss')).total, 0);
+  await srv.table.command(gmU, 'notes', 'add', {});
+  gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'rollback', seen: 0 }));
+  const again = await until(m => m.t === 'loss');
+  assert.equal(again.total, 1); assert.match(again.note, /yeni işlemler/);
+  assert.ok(srv.table.statuses().some(s => s.name === 'notes'), 'nothing was rolled back');
+  gm.close(); await srv.close();
+
+  // Crash right after the marker was written: nothing else happened yet.
+  const cps = JSON.parse(readFileSync(join(d, 'checkpoints.json'), 'utf8'));
+  writeFileSync(join(d, 'rollback.json'), JSON.stringify({ seq: cps[0].seq, keep: 0, files: { notes: null } }));
+  srv = await startServer(opts);
+  assert.equal(srv.table.statuses().some(s => s.name === 'notes'), false);
+  assert.equal(srv.table.state.exts.notes, undefined);
+  assert.deepEqual(JSON.parse(readFileSync(join(d, 'checkpoints.json'), 'utf8')), []);
+  assert.ok(!existsSync(join(d, 'rollback.json')) && !existsSync(join(d, 'extensions', 'notes.json')));
+  await srv.close();
+});

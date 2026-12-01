@@ -26,14 +26,18 @@ const HEADERS = {
 
 export async function startServer(o: ServerOptions) {
   const assets = new Assets(o.dataDir);
-  const table = new Table(new Store(o.dataDir), { ...o.table, assets });
+  const store = new Store(o.dataDir);
+  Proposals.recover(o.dataDir, store); // a rollback cut short by a crash is finished first
+  const table = new Table(store, { ...o.table, assets });
   const ids = new Identity(o.dataDir);
   // Built-in extensions from the folder; ones the GM approved later (data/extensions) replace them by name.
-  const approved = Proposals.installed(o.dataDir);
-  const replaced = new Set(approved.map(r => r.ok ? r.source.manifest.name : r.folder));
-  for (const r of [...(await readExtensions(o.extDir)).filter(r => !replaced.has(r.ok ? r.source.manifest.name : r.folder)), ...approved])
-    r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
-  const proposals = new Proposals(o.dataDir, table, o.proposalMs);
+  const extensions = async () => {
+    const approved = Proposals.installed(o.dataDir);
+    const replaced = new Set(approved.map(r => r.ok ? r.source.manifest.name : r.folder));
+    return [...(await readExtensions(o.extDir)).filter(r => !replaced.has(r.ok ? r.source.manifest.name : r.folder)), ...approved];
+  };
+  for (const r of await extensions()) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  const proposals = new Proposals(o.dataDir, table, extensions, o.proposalMs);
 
   // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).
   const conns = new Map<WebSocket, { user: User; seen: Set<string> }>();
@@ -65,7 +69,17 @@ export async function startServer(o: ServerOptions) {
   table.onStatus = s => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
   const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
-  proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list() }); };
+  proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list(), installs: proposals.installs() }); };
+  // A rollback replaced the whole state: every client starts over from a fresh view.
+  table.onReset = () => { for (const [ws, c] of conns) welcome(ws, c.user); };
+  const welcome = (ws: WebSocket, user: User, token?: string) => {
+    const state = table.projection(user);
+    conns.set(ws, { user, seen: keysOf(state) });
+    send(ws, {
+      t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
+      ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey }, proposals: proposals.list(), installs: proposals.installs() } : {}),
+    });
+  };
 
   const files: Record<string, [string, string]> = {
     '/': ['index.html', 'text/html; charset=utf-8'],
@@ -137,14 +151,6 @@ export async function startServer(o: ServerOptions) {
     let inFlight = 0;
     // Commands per connection: bursts of 20, about 10 per second sustained.
     let bucket = 20, last = Date.now();
-    const welcome = (user: User, token?: string) => {
-      const state = table.projection(user);
-      conns.set(ws, { user, seen: keysOf(state) });
-      send(ws, {
-        t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
-        ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey }, proposals: proposals.list() } : {}),
-      });
-    };
     ws.on('message', raw => {
       try { onMessage(raw); } catch (e) { console.error('message handling failed:', e); ws.terminate(); }
     });
@@ -156,7 +162,7 @@ export async function startServer(o: ServerOptions) {
       if (!user) {
         if (m.t === 'hello') {
           const u = ids.byGmKey(m.gmKey) ?? ids.byToken(m.token);
-          return u ? welcome(u) : send(ws, { t: 'denied' });
+          return u ? welcome(ws, u) : send(ws, { t: 'denied' });
         }
         if (m.t === 'join') {
           // Rejoining under one's own name returns the old identity, but never while it is connected.
@@ -164,7 +170,7 @@ export async function startServer(o: ServerOptions) {
           const j = ids.join(m.joinKey, m.name, online);
           if (!j) return send(ws, { t: 'denied' });
           if ('error' in j) return send(ws, { t: 'join-error', error: j.error });
-          welcome(j.user, j.token);
+          welcome(ws, j.user, j.token);
           for (const other of conns.keys()) if (other !== ws) send(other, { t: 'users', users: ids.users() });
           return;
         }
@@ -174,6 +180,12 @@ export async function startServer(o: ServerOptions) {
       if (m.t === 'proposal' && user.role === 'gm') {
         const id = String(m.id);
         if (m.action === 'reject') return proposals.reject(id);
+        if (m.action === 'loss') return send(ws, { t: 'loss', ...(proposals.loss(id) ?? { id, error: 'Bu kurulum artık geri alınamaz' }) });
+        if (m.action === 'rollback') {
+          proposals.rollback(id, typeof m.seen === 'number' ? m.seen : undefined)
+            .then(r => !r.ok && r.loss ? send(ws, { t: 'loss', ...r.loss, note: r.error }) : send(ws, { t: 'proposal-result', id, ...r }), e => send(ws, { t: 'proposal-result', id, ok: false, error: String(e?.message ?? e) }));
+          return;
+        }
         if (m.action === 'approve') proposals.approve(id).then(r => send(ws, { t: 'proposal-result', id, ...r }), e => send(ws, { t: 'proposal-result', id, ok: false, error: String(e?.message ?? e) }));
         return;
       }

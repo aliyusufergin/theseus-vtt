@@ -78,7 +78,7 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
 ## Route
 
-1. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş (GM ekranında, neyin kaybolacağını göstererek), hata fırlatan eklenti senaryosu, dışa aktarım.
+1. **Dışa aktarım.** Bir oyunu başka bir kuruluma taşımak (Done means 7).
 2. **Grupla ilk gerçek oturum.** Kullanıcı yapar. **MILESTONE**
 3. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 

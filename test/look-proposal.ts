@@ -1,4 +1,4 @@
-// Screenshot of the GM's approval screen for a proposal: node dist/test-e2e/look-proposal.js <out-dir>
+// Screenshots of the GM's approval screen for a proposal, and of the installs bar after approving: node dist/test-e2e/look-proposal.js <out-dir>
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,4 +18,10 @@ for (const [name, ctx] of [['gm-desktop', {}], ['gm-phone', devices['Pixel 7']]]
   await p.locator('.proposal details').nth(1).evaluate(d => (d as HTMLDetailsElement).open = true);
   await p.screenshot({ path: join(out, `proposal-${name}.png`), fullPage: true });
 }
+// After approval: the installs bar with its rollback button.
+const gm = await (await browser.newContext()).newPage();
+await gm.goto(`http://127.0.0.1:${srv.port}/#gm=${srv.ids.gmKey}`);
+await gm.locator('.proposal button', { hasText: 'Kur' }).click();
+await gm.waitForSelector('#installs button');
+await gm.screenshot({ path: join(out, 'installed-gm-desktop.png') });
 await browser.close(); await srv.close();

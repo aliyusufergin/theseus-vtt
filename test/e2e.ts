@@ -222,22 +222,37 @@ await until(async () => Object.keys(await tokensOf(bora)).length === 2, 'tokens 
 await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 12), 'all tiles after reveal all');
 step('GM hepsini açtı: tokenlar ve haritanın tamamı Bora\'ya geldi');
 
-// A throwing extension, and a live replacement of dice, installed while everyone is connected.
-await srv.table.install({ manifest: { name: 'bad', version: '1.0.0' }, rules: `export default { commands: { go() { throw new Error('boom'); } } }`,
-  ui: `export default function (el, table) { const b = document.createElement('button'); b.textContent = 'go'; b.onclick = () => table.command('go'); el.append(b); }` });
+// A throwing extension, proposed and installed while everyone is connected; then rolled back in one click.
+// Not execFileSync: the server runs in this process and must keep answering.
+const { execFile } = await import('node:child_process');
+const propose = (folder: string) => new Promise<string>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', folder, '--data', dataDir], (e, out) => e ? rej(e) : res(out)));
+await propose('test/fixtures/bad');
+await gm.waitForSelector('.proposal');
+await gm.locator('.proposal button', { hasText: 'Kur' }).click();
 await until(() => gm.locator('[data-ext="bad"] button').count().then(n => n === 1), 'new extension UI pushed to GM');
 await bora.locator('[data-ext="bad"] button').tap();
 await until(async () => (await gm.locator('#notices').innerText()).includes('boom'), 'GM notice');
 assert.equal(await bora.locator('#notices').innerText(), '');
-await roll(bora, '1d8', { tap: true });
-await until(async () => (await text(gm)).includes('Bora: 1d8'), 'dice still works');
-step('Hata fırlatan eklenti canlı masaya kuruldu: oturum sürdü, GM uyarıldı, zar çalışıyor');
+await roll(bora, '1d8', { label: 'AFTER-BAD', tap: true });
+await until(async () => (await text(gm)).includes('AFTER-BAD'), 'dice still works');
+step('Hata fırlatan eklenti öneriyle canlı masaya kuruldu: oturum sürdü, GM uyarıldı, zar çalışıyor');
+
+await until(async () => (await text(bora)).includes('AFTER-BAD'), 'Bora has the roll too');
+const rollsBefore = await bora.evaluate(() => Object.keys((window as any).alice.state.dice?.rolls ?? {}).length);
+let asked = '';
+gm.once('dialog', d => { asked = d.message(); d.accept(); });
+await gm.locator('#installs button', { hasText: 'Geri al' }).click();
+await until(() => bora.locator('[data-ext="bad"]').count().then(n => n === 0), 'bad extension gone for Bora');
+assert.match(asked, /bad/); assert.match(asked, /dice: 1/, 'the GM was told the roll would be lost');
+await until(async () => !(await text(bora)).includes('AFTER-BAD'), 'the roll after the install is undone');
+assert.equal(await bora.evaluate(() => Object.keys((window as any).alice.state.dice?.rolls ?? {}).length), rollsBefore - 1);
+assert.equal(await gm.locator('#installs').innerText(), '');
+await roll(bora, '1d4', { label: 'AFTER-ROLLBACK', tap: true });
+await until(async () => (await text(gm)).includes('AFTER-ROLLBACK'), 'the table goes on');
+step('GM tek tıkla geri aldı: önce neyin kaybolacağını gördü; eklenti herkesin ekranından kalktı, kurulumdan sonraki zar geri alındı, masa devam ediyor');
 
 // An agent proposes an extension from the command line; the GM approves it in the browser.
-// Not execFileSync: the server runs in this process and must keep answering.
-const { execFile } = await import('node:child_process');
-const propose = () => new Promise<string>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', 'examples/initiative', '--data', dataDir], (e, out) => e ? rej(e) : res(out)));
-const proposeOut = await propose();
+const proposeOut = await propose('examples/initiative');
 assert.match(proposeOut, /onay bekliyor/);
 await gm.waitForSelector('.proposal');
 const proposal = gm.locator('.proposal');
@@ -254,7 +269,7 @@ assert.deepEqual(await srv.table.command(gmUser, 'initiative', 'add', { name: 'G
 await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
 assert.ok(!boraFrames.some(f => f.includes('4321')), 'monster hp never reaches Bora');
 // A second proposal, rejected: nothing changes.
-await propose();
+await propose('examples/initiative');
 await gm.waitForSelector('.proposal');
 assert.match(await gm.locator('.proposal').innerText(), /0\.1\.0 sürümünün yerine geçer/);
 await gm.locator('.proposal button', { hasText: 'Reddet' }).click();

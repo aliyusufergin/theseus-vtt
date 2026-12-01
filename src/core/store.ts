@@ -1,6 +1,6 @@
 // Append-only event log plus periodic snapshots. The log is the source of truth;
 // a snapshot only saves replay time. Files: log.jsonl, snapshot.json.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, openSync, fsyncSync, closeSync, statSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, openSync, fsyncSync, closeSync, statSync, truncateSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { LogEntry, TableState } from './types.ts';
 import { applyOps } from './visibility.ts';
@@ -61,6 +61,33 @@ export class Store {
 
   snapshot(state: TableState, seq: number) { writeAtomic(this.snapPath, JSON.stringify({ seq, state })); }
 
+  /** Every entry after seq, from the log. */
+  entriesAfter(seq: number): LogEntry[] {
+    if (!existsSync(this.logPath)) return [];
+    return readFileSync(this.logPath, 'utf8').split('\n').filter(Boolean).flatMap(l => { try { return [JSON.parse(l) as LogEntry]; } catch { return []; } }).filter(e => e.seq > seq);
+  }
+
+  /**
+   * Cut the log back to seq. The entries cut off are not deleted but moved to undone/<time>.jsonl,
+   * so a rollback the GM regrets can still be dug out by hand.
+   */
+  truncate(seq: number) {
+    const lines = existsSync(this.logPath) ? readFileSync(this.logPath, 'utf8').split('\n').filter(Boolean) : [];
+    const keep: string[] = [], cut: string[] = [];
+    for (const l of lines) {
+      let e: LogEntry | undefined;
+      try { e = JSON.parse(l); } catch { continue; } // a torn line: load() would have dropped it too
+      (e!.seq > seq ? cut : keep).push(l);
+    }
+    if (cut.length) {
+      const dir = join(this.dir, 'undone');
+      mkdirSync(dir, { recursive: true });
+      writeAtomic(join(dir, `${new Date().toISOString().replace(/[:.]/g, '-')}-after-${seq}.jsonl`), cut.join('\n') + '\n');
+    }
+    if (existsSync(this.snapPath) && JSON.parse(readFileSync(this.snapPath, 'utf8')).seq > seq) rmSync(this.snapPath);
+    writeAtomic(this.logPath, keep.map(l => '\n' + l).join(''));
+  }
+
   private repairTail(good: string[]) {
     writeAtomic(this.logPath, good.filter(Boolean).map(l => '\n' + l).join(''));
   }
@@ -73,4 +100,12 @@ export class MemoryStore {
   load() { return structuredClone(this.from); }
   append(e: LogEntry) { this.entries.push(structuredClone(e)); }
   snapshot() {}
+  entriesAfter(seq: number) { return this.entries.filter(e => e.seq > seq); }
+  truncate(seq: number) {
+    this.entries = this.entries.filter(e => e.seq <= seq);
+    // Replay what is left onto the starting state.
+    const from = structuredClone(this.from);
+    for (const e of this.entries) if (e.seq > from.seq) { applyEntry(from.state, e); from.seq = e.seq; }
+    this.from = from; this.entries = [];
+  }
 }

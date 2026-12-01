@@ -19,7 +19,13 @@ export interface TableOptions {
 }
 
 /** Where the table keeps its log. Store writes to disk; MemoryStore (tests, the fake table) does not. */
-export interface LogStore { load(): { state: TableState; seq: number }; append(e: LogEntry): void; snapshot(state: TableState, seq: number): void }
+export interface LogStore {
+  load(): { state: TableState; seq: number };
+  append(e: LogEntry): void;
+  snapshot(state: TableState, seq: number): void;
+  entriesAfter(seq: number): LogEntry[];
+  truncate(seq: number): void;
+}
 
 /** A committed change. refilter: visibility rules changed, so every client's view must be recomputed. */
 export interface Commit { ext: string; ops: Op[]; refilter: boolean }
@@ -74,6 +80,8 @@ export class Table {
   onCommit?: (c: Commit) => void;
   onStatus?: (s: ExtStatus) => void;
   onUiChange?: () => void;
+  /** The whole state was replaced (rollback): every client needs a fresh view. */
+  onReset?: () => void;
 
   constructor(private store: LogStore, opts: TableOptions = {}) {
     this.snapshotEvery = opts.snapshotEvery ?? 200;
@@ -85,28 +93,65 @@ export class Table {
   }
 
   /** Install or replace an extension by name. Data stays with the name, so a replacement inherits it. */
-  install(source: ExtensionSource): Promise<void> {
+  install(source: ExtensionSource): Promise<void> { return this.serial(() => this.load(source)); }
+
+  /** Where the log is now: a point rollback() can return to. Runs in turn, after what is queued. */
+  mark(): Promise<number> { return this.serial(async () => this.seq); }
+
+  /** What happened after seq: the log entries a rollback to seq would undo. */
+  after(seq: number): LogEntry[] { return this.store.entriesAfter(seq); }
+
+  /**
+   * Return the whole table to how it was at seq: the log is cut back, and the extensions become
+   * `sources` (what was installed then). Everything after seq is undone, whoever did it.
+   * The extensions are imported first and swapped in together with the state in one step, so no
+   * one is ever served by a table without its visibility rules.
+   */
+  rollback(seq: number, sources: ExtensionSource[], failed: { name: string; reason: string }[] = []): Promise<void> {
     return this.serial(async () => {
-      const { name, version } = source.manifest ?? {};
-      if (!validName(name) || typeof version !== 'string') return this.fail(String(name), String(version), 'manifest needs a valid name and version');
-      this.exts.delete('!' + name);
-      const hash = createHash('sha256').update(source.rules ?? '').update('\0').update(source.ui ?? '').digest('hex').slice(0, 12);
-      const v = `${version}+${hash}`;
-      if (this.state.installed[name] !== v) this.commit({ seq: 0, at: Date.now(), kind: 'install', ext: name, v });
-      const loaded: Loaded = { source };
-      if (source.rules !== undefined) {
-        try {
-          const mod = await import('data:text/javascript;base64,' + Buffer.from(source.rules).toString('base64'));
-          loaded.rules = mod.default ?? {};
-        } catch (e) {
-          loaded.failed = 'yüklenemedi: ' + errText(e);
-          this.onStatus?.({ name, version, status: 'stopped', reason: loaded.failed });
-        }
-      }
-      this.exts.set(name, loaded); // only now: a replacement's rules are never half-there
+      const ready = [];
+      for (const s of sources) ready.push(await this.prepare(s));
+      this.store.truncate(seq);
+      ({ state: this.state, seq: this.seq } = this.store.load());
+      this.sinceSnapshot = 0;
+      this.exts = new Map();
+      for (const f of failed) this.fail(f.name, '?', f.reason);
+      for (const r of ready) this.activate(r);
       this.onUiChange?.();
-      this.onCommit?.({ ext: name, ops: [], refilter: true }); // its visibility rule may have changed
+      this.onReset?.();
     });
+  }
+
+  private async load(source: ExtensionSource): Promise<void> {
+    const r = await this.prepare(source);
+    this.activate(r); // only now: a replacement's rules are never half-there
+    if ('fail' in r) return;
+    this.onUiChange?.();
+    this.onCommit?.({ ext: r.name, ops: [], refilter: true }); // its visibility rule may have changed
+  }
+
+  /** Import an extension's rules without touching the table yet. */
+  private async prepare(source: ExtensionSource): Promise<{ name: string; v: string; loaded: Loaded } | { fail: [string, string, string] }> {
+    const { name, version } = source.manifest ?? {};
+    if (!validName(name) || typeof version !== 'string') return { fail: [String(name), String(version), 'manifest needs a valid name and version'] };
+    const hash = createHash('sha256').update(source.rules ?? '').update('\0').update(source.ui ?? '').digest('hex').slice(0, 12);
+    const loaded: Loaded = { source };
+    if (source.rules !== undefined) {
+      try {
+        const mod = await import('data:text/javascript;base64,' + Buffer.from(source.rules).toString('base64'));
+        loaded.rules = mod.default ?? {};
+      } catch (e) { loaded.failed = 'yüklenemedi: ' + errText(e); }
+    }
+    return { name, v: `${version}+${hash}`, loaded };
+  }
+
+  /** Put a prepared extension on the table, logging the install if its version is new. Synchronous. */
+  private activate(r: Awaited<ReturnType<Table['prepare']>>) {
+    if ('fail' in r) return this.fail(...r.fail);
+    this.exts.delete('!' + r.name);
+    if (this.state.installed[r.name] !== r.v) this.commit({ seq: 0, at: Date.now(), kind: 'install', ext: r.name, v: r.v });
+    this.exts.set(r.name, r.loaded);
+    if (r.loaded.failed) this.onStatus?.({ name: r.name, version: r.loaded.source.manifest.version, status: 'stopped', reason: r.loaded.failed });
   }
 
   /** An extension that could not even be read or installed: shown to the GM as stopped. */

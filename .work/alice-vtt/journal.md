@@ -47,3 +47,12 @@
   - Öneri akışı: ajan `propose` der, sunucu senaryoları canlı masadaki eklentilerle yeniden koşar, GM tarayıcıda "Kur"/"Reddet" der. Onaylanan eklenti `data/extensions/<ad>.json`'da saklanır ve aynı adlı yerleşik eklentinin yerine geçer. Arada başka bir kurulum olduysa onay sonuçları yeniler ve GM'den yeniden onay ister.
   - Taze bir ajan sadece `AGENTS.md` ile, tek cümlelik bir istekten 12 senaryolu inisiyatif eklentisini yazdı (`examples/initiative`). Belgedeki eksikleri (hata dönünce yazılanların atılması, varsayılan `visibleTo`'nun "herkes" olması vb.) onun eleştirisiyle kapandı.
   - Bağımsız kontrolün bulduğu: sunucudaki senaryolar canlı eklentilerle aynı modül örneğini paylaşıyordu (Node `data:` URL'leri önbelleğe alıyor); reddedilen bir öneri bile canlı veriyi bozabiliyor, sonsuz döngü masayı dondurabiliyordu. Senaryolar artık worker'da koşuyor ve süre dolunca öldürülüyor; sahte masada her masa kendi modül kopyasını yüklüyor.
+
+- **2026-12-01, geri alma.**
+  - Geri alma noktası sadece GM'in onayladığı önerilerde var; Done means 5'teki "her eklenti" ürünün kurma yolu olan öneriler olarak okundu. `extensions/` klasörüne elle konan eklenti için nokta yok (README'de yazıyor).
+  - Geri alma, olay kaydını keser, kesileni silmez: `data/undone/` kayıtları ve geri alınan eklenti dosyalarını tutar.
+  - Bağımsız kontrolün düzelttirdikleri:
+    - geri alma sırasında eklentiler yeniden yüklenirken görünürlük kuralları kısa bir an yoktu (artık önce yüklenip durumla birlikte tek adımda değişiyor);
+    - yarıda kalan geri alma masayı tutarsız bırakıyordu (artık `data/rollback.json` işareti, açılışta tamamlanıyor);
+    - başarısız onay yarım kurulum bırakıyordu;
+    - GM onay penceresindeyken olan işlemler sayılmıyordu (artık geri alma durup yeni kaybı gösteriyor).

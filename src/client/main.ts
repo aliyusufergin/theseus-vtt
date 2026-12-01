@@ -77,6 +77,7 @@ function onMessage(sock: WebSocket, m: any) {
     if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
     if (m.proposals) showProposals(m.proposals);
+    showInstalls(m.installs ?? []);
     mountPanels(m.exts);
     for (const ext of panels.keys()) postState(ext);
     return;
@@ -94,7 +95,8 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); p(m.ok ? { ok: true } : { ok: false, error: m.error }); } return; }
   if (m.t === 'ext-status' && m.status !== 'running') return notice(m);
   if (m.t === 'exts') return mountPanels(m.exts);
-  if (m.t === 'proposals') return showProposals(m.list);
+  if (m.t === 'proposals') { showInstalls(m.installs); return showProposals(m.list); }
+  if (m.t === 'loss') return confirmRollback(m);
   if (m.t === 'proposal-result') { if (!m.ok) notice({ name: 'öneri', reason: m.error }); return; }
   if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
 }
@@ -147,6 +149,35 @@ function showProposals(list: Proposal[]) {
     return el;
   }));
 }
+
+// Installs the GM approved, newest last; each can be rolled back, after seeing what would be lost.
+type Ext = { name: string; version: string };
+function showInstalls(list: { id: string; at: number; exts: Ext[] }[]) {
+  const box = $('installs');
+  if (!list.length) { box.replaceChildren(); return; }
+  const title = document.createElement('span'); title.textContent = 'Ajanla kurulanlar:';
+  box.replaceChildren(title, ...list.map(i => {
+    const el = document.createElement('span'); el.className = 'install';
+    const b = document.createElement('button'); b.textContent = 'Geri al';
+    b.onclick = () => ws?.send(JSON.stringify({ t: 'proposal', id: i.id, action: 'loss' }));
+    el.append(`${i.exts.map(e => `${e.name} ${e.version}`).join(', ')} (${clock(i.at)}) `, b);
+    return el;
+  }));
+}
+
+function confirmRollback(l: { id: string; at: number; total: number; byExt: Record<string, number>; installs: Ext[]; error?: string; note?: string }) {
+  if (l.error) return notice({ name: 'geri alma', reason: l.error });
+  const lines = [
+    ...(l.note ? [l.note, ''] : []),
+    `Masa saat ${clock(l.at)}'teki haline, şunlar kurulmadan önceye döner: ${l.installs.map(e => e.name).join(', ')}.`,
+    l.total ? `O andan sonra masada yapılan ${l.total} işlem de kaybolur (${Object.entries(l.byExt).map(([e, n]) => `${e}: ${n}`).join(', ')}).` : 'O andan sonra masada başka bir işlem yapılmamış.',
+    'Kaybolanlar sunucuda data/undone klasörüne yedeklenir.',
+    '', 'Geri alınsın mı?',
+  ];
+  if (confirm(lines.join('\n'))) ws?.send(JSON.stringify({ t: 'proposal', id: l.id, action: 'rollback', seen: l.total }));
+}
+
+const clock = (at: number) => new Date(at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 
 function li(parent: HTMLElement, text: string) { const i = document.createElement('li'); i.textContent = text; parent.append(i); return i; }
 

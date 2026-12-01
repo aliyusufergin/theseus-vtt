@@ -60,7 +60,13 @@ Masaya yeni bir özelliği bir kodlama ajanına (Claude Code, Codex, pi vb.) anl
 3. Ajan özelliği masaya önerir. GM ekranının üstünde bir **Yeni özellik önerisi** kutusu çıkar. Kutuda ajanın denediği her durum tek cümleyle yazar ("şu olunca → şu oluyor"); yanında ✓ ya da ✗ ve o durumda masada nelerin değiştiği, kimin görebildiği görünür.
 4. **Kur**'a basarsan özellik hemen herkesin ekranına gelir; **Reddet**'e basarsan hiçbir şey değişmez.
 
-Kurulan özellikler `data/extensions/` altında saklanır ve sunucu yeniden başlayınca da kurulu kalır. Bir özelliği kaldırmak için şimdilik o klasördeki `<ad>.json` dosyasını silip sunucuyu yeniden başlat; aynı adlı yerleşik özellik varsa o geri gelir. Örnek, ajan yazımı bir eklenti: `examples/initiative`.
+Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının üstündeki **Ajanla kurulanlar** satırında her birinin yanında **Geri al** düğmesi var:
+
+- Basınca önce neyin kaybolacağı gösterilir: masa o özellik kurulmadan önceki ana döner. O andan sonra masada yapılan her şey (zarlar, token hareketleri…) ve sonraki kurulumlar da geri alınır.
+- Onaylarsan herkesin ekranı o ana döner. Kaybolanlar silinmez, sunucuda `data/undone/` klasörüne yedeklenir.
+- Geri alma, ajanla (öneriyle) kurulan özellikler içindir. `extensions/` klasörüne elle konan bir eklentinin geri alma noktası yoktur.
+
+Örnek, ajan yazımı bir eklenti: `examples/initiative`.
 
 ## Geliştirme
 
