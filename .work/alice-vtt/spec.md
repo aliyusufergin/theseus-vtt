@@ -6,7 +6,7 @@
 
 Oyun sisteminden bağımsız bir sanal masa. Bir grup, ister aynı masada ister uzaktan, birlikte oynayabiliyor; oyuncular zahmetsizce katılıyor. Özellik eklemek kolay. Yerleşik özellikler de eklentilerle aynı yoldan geliyor ve ayrıcalıkları yok.
 
-Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masasına özellik ekleyebiliyor. Ajanın yazdığı özellik çalışıyor ve GM'in koda bakması gerekmiyor. Yeni bir özelliği denemek güvenli: bir şey ters giderse oyun bozulmuyor ve özellik kolayca geri alınabiliyor.
+Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masasına özellik ekleyebiliyor. Ajanın yazdığı özellik çalışıyor ve GM'in koda bakması gerekmiyor. Eklentiler tam yetkiyle çalışır; neyi kuracağı GM'in kararı ve sorumluluğu. Yeni bir özelliği denemek yine de geri dönülebilir: bir şey ters giderse masa, özellik kurulmadan önceki haline tek tıkla döner.
 
 İnsanlar özellikleri paylaşabiliyor ve bunun üstüne kendi ürünlerini çıkarabiliyor (pi gibi).
 
@@ -16,22 +16,16 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
 - **Çekirdek hiçbir oyun sistemini bilmez.**
 - **Yerleşik özellikler (harita, token, zar, sohbet, sis) eklentidir.** Herkese açık API'yi kullanırlar, ayrıcalıkları yoktur. Aynı adla kaydedilen başka bir eklenti, yerleşik olanın yerine geçebilir.
-- **Eklentiler her zaman kapalı kutuda çalışır.** Buna GM'in ve ajanın yazdığı eklentiler de dahil. Kutusuz bir mod varsa, sadece bilerek açan geliştiriciler içindir.
-
-  "Güvenli" şunları kapsar. Hata fırlatan, takılan ya da geçersiz veri yazan bir eklenti:
-  - oturumu düşüremez,
-  - başka eklentilerin verisini bozamaz,
-  - izni yoksa gizli bilgiyi göremez ve ağa çıkamaz,
-  - etkileri geri alınabilir: masa, eklenti kurulmadan önceki ana topyekûn döner. Aradaki diğer değişiklikler de kaybolur; GM bunu geri almadan önce görür.
-
-  Gizli bilgi izni yalnızca sunucudaki kural katmanında ve GM'in cihazında geçerlidir. Oyuncunun cihazındaki eklenti arayüzü yalnızca o oyuncunun görebildiklerini görür.
-- **Gizli bilgi sunucudan çıkmaz.** Bir oyuncunun görmemesi gereken şey (GM'e özel öğeler, gizli zarlar, sisli alan, ve o alanın harita görüntüsü, içindeki tokenlar ve notlar dahil) o oyuncunun cihazına hiçbir yoldan gönderilmez: durum, olaylar ve sohbet dahil.
+- **Eklentiler kapalı kutuda çalışmaz; tam yetkilidir.** Güvenlik kullanıcıya bırakılır.
+- **Geri alma:** masa, bir eklenti kurulmadan önceki ana topyekûn döner. Aradaki diğer değişiklikler de kaybolur; GM bunu geri almadan önce görür.
+- **Gizli bilgi sunucudan çıkmaz.** Bir oyuncunun görmemesi gereken şey (GM'e özel öğeler, gizli zarlar, sisli alan, ve o alanın harita görüntüsü, içindeki tokenlar ve notlar dahil) o oyuncunun cihazına hiçbir yoldan gönderilmez: durum, olaylar ve sohbet dahil. Bunu çekirdek ve yerleşik eklentiler garanti eder; GM'in kurduğu bir eklenti tam yetkili olduğu için bunu bozabilir.
 - **Eklentiler harici kodlama ajanlarıyla yazılır** (Claude Code, pi, Codex vb.). Ürün bu ajanlara yüzey sağlar: dokümanlar, örnekler, deneme ve doğrulama. Ürüne gömülü bir yapay zekâ sohbeti yoktur. Yapay zekâ isteğe bağlıdır; eklentiler elle de yazılabilir.
 - **Lisans MIT.**
 
 ## Not doing
 
 - Ürüne gömülü yapay zekâ sohbeti.
+- Eklentileri kapalı kutuda çalıştırmak, eklentiler için izin modeli.
 - Kod bilmeyen bir GM için kurulumu kolaylaştırma (sonraki iş).
 - Merkezi eklenti deposu veya mağaza.
 - Sadece bir eklentinin etkilerini seçerek geri almak; diğer değişiklikleri koruyarak. Çok istenirse sonra eklenir.
@@ -57,17 +51,16 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
    - *Nasıl kontrol edilir:* kod okunur. Ayrıca zar eklentisi, aynı adla kaydedilen başka bir eklentiyle canlı bir masada değiştirilir.
 4. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
    - ajan özelliği yazar ve test masasında dener,
-   - GM tarayıcıda şunları görür: senaryo sonuçları (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle), durum değişiklikleri ve eklentinin istediği yetkiler,
+   - GM tarayıcıda şunları görür: senaryo sonuçları (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle) ve durum değişiklikleri,
    - GM onaylar ve özellik canlı masada çalışır.
 
    *Nasıl kontrol edilir:* kullanıcı bunu kendisi yapar ve koda bakmaz.
-5. **Bozuk eklentiler oyunu bozmuyor.** Kasıtlı bozuk eklentiler canlı bir oturuma kurulur: sonsuz döngüye giren, hata fırlatan, başka bir eklentinin verisine yazmaya çalışan, ağa çıkmaya çalışan. Her birinde:
+5. **Hata fırlatan eklenti oturumu düşürmüyor.** Hata fırlatan bir eklenti canlı bir oturuma kurulur:
    - oturum devam eder,
-   - ihlal eden eklenti otomatik olarak durdurulur,
-   - GM'e hangi eklentinin neden durdurulduğu gösterilir,
-   - tek tıkla masa, eklenti kurulmadan önceki ana döner.
-   - *Nasıl kontrol edilir:* bu eklentiler canlı oturumda kurulup sonuç gözlenir.
-6. **Kutu hantal değil.** Sis eklentisi açıkken token sürüklemek akıcı.
+   - hata yakalanır ve GM'e hangi eklentide ne olduğu gösterilir,
+   - tek tıkla masa, eklenti kurulmadan önceki ana döner (bu her eklenti için geçerli).
+   - *Nasıl kontrol edilir:* eklenti canlı oturumda kurulup sonuç gözlenir.
+6. **Sis açıkken sürüklemek akıcı.** Sis eklentisi açıkken token sürüklemek akıcı.
    - *Nasıl kontrol edilir:* kare hızı ölçülür. Test ortamı: yaklaşık 8000×8000 piksellik bir harita ve 50 token. Hedef: orta sınıf bir dizüstünde 50 fps, telefonda 30 fps ya da üstü.
 7. **Dışa aktarım.** Bir oyun dışa aktarılıp başka bir kurulumda aynı haliyle açılabiliyor. Dışa aktarıma şunlar girer: durum, harita görselleri, kurulu eklentiler ve sürümleri, gizli bilgi. Geri alma geçmişi girmeyebilir.
 
@@ -76,16 +69,7 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 - **Teknik yığın:** TypeScript, Node LTS sunucu, tarayıcı istemci.
 - **Sunucu oyunun tek doğru kaynağı.** İstemci komut gönderir, sunucu doğrular ve olay üretir. Her istemci, görünürlüğe göre filtrelenmiş bir projeksiyon alır.
 - **Senkronizasyon katmanını kendimiz yazıyoruz.** Oyun durumu için CRDT kullanılmaz.
-- **Kapalı kutu Figma'nın iki katmanlı modeli:**
-  - kurallar QuickJS-WASM'da, zaman ve bellek sınırıyla çalışır,
-  - arayüz opak kökenli bir sandbox iframe'de çalışır,
-  - çizim bildirimseldir: eklenti ne çizileceğini tarif eder, çekirdek çizer,
-  - ağır hesaplar (görüş hattı, geometri) çekirdeğin herkese açık fonksiyonlarıdır; büyük veri kutuya girip çıkmaz, eklenti tutamaçlarla çalışır,
-  - eklentiler sunucuda da tarayıcıda da öldürülebilir bir worker'da ve bir bekçi zamanlayıcısıyla çalışır; hiçbir zaman ana iş parçacığında çalışmaz,
-  - arayüz iframe'leri şu üçüyle birlikte kurulur: sandbox, iframe içinde CSP `default-src 'none'`, ana sayfada `frame-src 'none'`,
-  - kare kare tepki gereken çizim worker'daki QuickJS'ten gelir (1 kare gecikme).
-
-  Kutu küçük bir arayüzün arkasında tutulur, böylece ileride değiştirilebilir. Gerekçesi: `spikes/sandbox/RESULTS.md`.
+- **Eklentiler sıradan JS modülleri:** kurallar sunucuda aynı süreçte yüklenir, arayüz sayfaya doğrudan yerleşir; npm kütüphaneleri kullanılabilir. Eklentiler yine çekirdeğin API'siyle (`ctx.put` vb.) ve kendi veri alanlarına yazar, çünkü görünürlük filtresi, olay kaydı ve geri alma buna dayanıyor. Ağır hesaplar (görüş hattı, geometri) çekirdeğin herkese açık fonksiyonlarıdır. Kutu kararı ve ölçümleri tarihçe olarak `spikes/sandbox/RESULTS.md`'de.
 - **"Dene ve geri al" mekanizması:** olay kaydı ve snapshot'lar. Her olay, onu üreten eklentiyle ve eklentinin sürümüyle etiketlenir.
 - **Görünürlük kayıt başına:** eklenti bir kaydı yazarken kimin görebileceğini söyler (`'all'` ya da kullanıcı listesi; GM hepsini görür). Şema ve migration bildirimi henüz yok; kalıcı şema değişikliği gereken ilk eklentiyle gelecek.
 - **Ajan bağlantısı:** ajan, MCP/CLI üzerinden şunlara erişir: sürüme uygun dokümanlar, elle yazılmış kısa bir AGENTS.md, tip kontrolünden geçen örnekler, saniyeler içinde koşan headless bir sahte masa, ve test masasına kurma.
@@ -94,11 +78,12 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
 ## Route
 
-1. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
-2. **Grupla ilk gerçek oturum.** **MILESTONE**
-3. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
-4. **Dayanıklılık ve dışa aktarım.** Bozuk eklenti senaryoları, dışa aktarım.
-5. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Kutuyu çekirdekten çıkarmak.** QuickJS, worker, bekçi ve iframe köprüsü yerine sıradan modüller; hata fırlatan eklenti yakalanır, GM'e gösterilir.
+2. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
+3. **Grupla ilk gerçek oturum.** **MILESTONE**
+4. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
+5. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş, hata fırlatan eklenti senaryosu, dışa aktarım.
+6. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: çizim tarafının sorunu; gerçek cihazda ölçülmeli,
