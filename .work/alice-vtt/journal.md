@@ -56,3 +56,12 @@
     - yarıda kalan geri alma masayı tutarsız bırakıyordu (artık `data/rollback.json` işareti, açılışta tamamlanıyor);
     - başarısız onay yarım kurulum bırakıyordu;
     - GM onay penceresindeyken olan işlemler sayılmıyordu (artık geri alma durup yeni kaybı gösteriyor).
+
+- **2026-12-01, dışa aktarım.**
+  - Dışa aktarım GM'in tarayıcısından (`GET /export`, sadece GM anahtarıyla), içe aktarım komut satırından (`npm run import`): dosya gizli bilgi taşıdığı için sadece GM alır; açmak yeni bir kurulumun sahibinin işi.
+  - Dosya tek JSON: durum ve seq, durumda hash'i geçen görseller (base64), çalışan her eklentinin paketlenmiş kodu, oyuncuların id ve adları. Geri alma geçmişi, kayıt noktaları ve `undone/` girmez.
+  - İçe aktarım sadece boş ya da olmayan bir klasöre yazar; önce yanına geçici bir klasöre yazıp sonra adını değiştirir. Hedefin yerleşiklerinden farklı olan eklentiler `data/extensions/`'a sabitlenir (geri alma noktası yok), aynı olanlar yerleşikten gelir.
+  - GM ve oyuncu anahtarları yenilenir; oyuncular id'lerini korur, adla dönünce kendi tokenlarına kavuşur.
+  - Duran bir eklenti varken dışa aktarım reddedilir: kodu dosyaya giremez, o bir görünürlük kuralıysa yeni kurulumda gizli bilgi açılırdı. Aynı sebeple içe aktarım, verisi olup kodu olmayan eklentiyi reddeder.
+  - Bağımsız kontrol: verisi olup klasörü kaldırılmış eklenti dışa aktarımda geçip içe aktarımda reddediliyordu; artık dışa aktarımda reddediliyor. İçe aktarım, hedefte olup dosyada olmayan eklentileri de yazıyor.
+  - Bilinen: farklı alice-vtt sürümleri arasında taşınan oyunda yerleşiklerin hepsi dosyadaki haliyle sabitlenir ve sonraki güncellemeleri almaz (GM arayüzde göremez, geri alamaz). Dışa aktarım bellekte kurulur ve sunucuyu kısa bir an bekletir; çok büyük görsellerde V8'in ~512 MB metin sınırı aşılabilir (temiz hata verir).

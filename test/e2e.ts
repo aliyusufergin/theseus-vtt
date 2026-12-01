@@ -292,6 +292,38 @@ assert.equal(await fresh.evaluate(() => (window as any).alice.me.id), boraId0);
 assert.ok(Object.values(await tokensOf(fresh)).some(t => t.name === 'Bora' && t.owner === boraId0), 'their token is still theirs');
 step('Boş bir tarayıcıdan aynı adla katılan Bora eski kimliğine ve tokenına döndü (o ad masadayken reddedildi)');
 
+// Export from the GM's browser, open it on another installation that has no built-in extensions at all.
+assert.equal(await fresh.locator('#export').isVisible(), false, 'players have no export button');
+const download = gm.waitForEvent('download');
+await gm.locator('#export').click();
+const file = join(mkdtempSync(join(tmpdir(), 'alice-vtt-export-')), (await download).suggestedFilename());
+await (await download).saveAs(file);
+assert.match(file, /masa-\d{12}\.alice\.json$/);
+const otherData = join(mkdtempSync(join(tmpdir(), 'alice-vtt-other-')), 'oyun'), otherExt = mkdtempSync(join(tmpdir(), 'alice-vtt-noext-'));
+const imported = await new Promise<string>((res, rej) => execFile('node', ['dist/server/import.js', file, '--data', otherData, '--extensions', otherExt], (e, out) => e ? rej(e) : res(out)));
+assert.match(imported, /açıldı/);
+const gmView = await gm.evaluate(() => (window as any).alice.state), boraView = await fresh.evaluate(() => (window as any).alice.state);
+const srv2 = await startServer({ ...opts, dataDir: otherData, extDir: otherExt });
+const base2 = `http://127.0.0.1:${srv2.port}/`;
+const gm2 = await (await browser.newContext()).newPage();
+await gm2.goto(base2 + '#gm=' + srv2.ids.gmKey);
+await gm2.waitForSelector('[data-ext="initiative"]');
+const bora2Ctx = await browser.newContext({ ...devices['Pixel 7'] });
+const bora2Frames: string[] = [];
+const bora2 = await bora2Ctx.newPage();
+bora2.on('pageerror', e => { console.error('pageerror', e); process.exitCode = 1; });
+bora2.on('websocket', w => w.on('framereceived', f => bora2Frames.push(String(f.payload))));
+await bora2.goto(base2 + '#join=' + srv2.ids.joinKey);
+await bora2.fill('#name', 'Bora'); await bora2.click('#join button');
+await bora2.waitForSelector('[data-ext="initiative"]');
+assert.equal(await bora2.evaluate(() => (window as any).alice.me.id), boraId0, 'Bora is the same player there');
+assert.deepEqual(await gm2.evaluate(() => (window as any).alice.state), gmView, 'the GM sees the same table');
+assert.deepEqual(await bora2.evaluate(() => (window as any).alice.state), boraView, 'Bora sees exactly what he saw');
+assert.ok(!bora2Frames.some(f => f.includes('4321')), 'monster hp still never reaches Bora');
+await until(() => gm2.locator('[data-ext="map"] canvas').count().then(n => n > 0), 'map drawn');
+await srv2.close();
+step('GM tarayıcıdan dışa aktardı; dosya, hiç yerleşik eklentisi olmayan başka bir kuruluma açıldı: GM ve Bora masayı aynı gördü, eklentiler dosyadan geldi, canavar canı yine Bora\'ya ulaşmadı');
+
 await browser.close();
 await srv.close();
 if (process.exitCode) throw new Error('page errors (see above)');

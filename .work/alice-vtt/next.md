@@ -1,24 +1,10 @@
 ## Facts
 
-- **Rotadan biten iki iş:** ajan yüzeyi ile geri alma ve hata fırlatan eklenti (`done.md`).
-- **Geri alma:**
-  - Kod: `src/server/proposals.ts` (kayıt noktaları, `rollback`, `recover`), `Table.rollback/mark/after` (`src/core/table.ts`), `Store.truncate/entriesAfter` (`src/core/store.ts`).
-  - İstemci: `showInstalls`/`confirmRollback` (`src/client/main.ts`).
-  - Dosyalar:
-    - `data/checkpoints.json`: geri alma noktaları,
-    - `data/extensions/`: onaylanan eklentiler,
-    - `data/undone/`: geri alınanların yedeği,
-    - `data/rollback.json`: sadece geri alma sürerken var.
-- **Doğrulama:**
-  - `npm test`: 29 test. Geri alma, yeniden başlatma, çökme sonrası tamamlama, eski kayıp bilgisinin reddi ve modül yüklenirken sızıntı olmaması dahil.
-  - `npm run test:e2e`: 18 adım; iki ardışık koşuda geçti. Hata fırlatan eklenti öneriyle kurulur, GM uyarılır, "Geri al" ile kurulumdan önceki ana dönülür.
-  - Ekran görüntüleri: `node dist/test-e2e/look-proposal.js <klasör>`.
-- **Bilinen sınırlar:**
-  - Geri alma sadece öneriyle kurulanlar için.
-  - Bir komut, geri alma noktası alınması ile kurulum arasına sıkışırsa o da geri alınır (önizlemede sayılır).
-  - Arayüz kodu sahte masada denenmiyor.
-  - Önceki notlar: maskeli sis karoları silinmiyor; harita yükleme kuyruğu ~2 sn bekletiyor; `/ext/*.js` kimlik sormuyor; gerçek telefon ve grupla oturum denenmedi.
+- **Rotadan biten son iş:** dışa aktarım (Done means 7; `done.md`). Kod `src/server/transfer.ts` (dışa ve içe aktarım), `src/server/import.ts` (komut), `GET /export` (`src/server/server.ts`), `Table.capture` (`src/core/table.ts`), GM ekranında "Dışa aktar" düğmesi.
+- **Doğrulama:** `npm test` 30 test (tam gidiş-dönüş: gizli bilgi, görseller, oyuncu kimlikleri, hiç yerleşiği olmayan hedef, bozuk dosya, dolu klasör, duran ya da kodu eksik eklenti). `npm run test:e2e` 19 adım; son adım tarayıcıdan dışa aktarıp başka kurulumda açıyor.
+- **Bilinen sınırlar:** journal'ın dışa aktarım girdisinde. Önceki sınırlar: geri alma sadece öneriyle kurulanlar için; arayüz kodu sahte masada denenmiyor; maskeli sis karoları silinmiyor; harita yükleme kuyruğu ~2 sn bekletiyor; `/ext/*.js` kimlik sormuyor.
+- **Denenmeyenler:** gerçek telefon, grupla gerçek oturum, kullanıcının kendisinin ajanla özellik eklemesi.
 
 ## Proposal
 
-Rotanın kalan işi dışa aktarım (Done means 7): durum, harita görselleri, kurulu eklentiler ve sürümleri, gizli bilgi bir dosyaya çıkar ve başka bir kurulumda aynı haliyle açılır. Ondan sonra MILESTONE: kullanıcı grubuyla gerçek oturumu yapar.
+Rotanın kodla yapılacak kısmı bitti. Sırada MILESTONE: kullanıcı grubuyla en az iki saatlik gerçek oturumu yapar (Done means 1, 2, 6'nın telefon kısmı). Oturumda çıkan sorunlar düzeltilir; ardından son kontrol ve kullanıcının ajanla iki özellik eklemesi (Done means 4).

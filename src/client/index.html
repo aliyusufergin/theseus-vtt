@@ -9,6 +9,8 @@
   body { display: flex; flex-direction: column; }
   header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .4rem 1rem; border-bottom: 1px solid #8884; }
   #conn[data-ok="0"] { color: #c33; }
+  #export { margin-left: auto; }
+  #export[hidden] { display: none; }
   #notices:empty, #links:empty { display: none; }
   #notices { background: #c332; padding: .4rem 1rem; }
   #proposals:empty, #installs:empty { display: none; }
@@ -37,7 +39,7 @@
     #side { border-left: 0; }
   }
 </style>
-<header><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span></header>
+<header><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span><button id="export" hidden title="Oyunu, başka bir kurulumda açmak için tek bir dosyaya kaydeder. Dosyada gizli bilgiler de var: oyunculara verme.">Dışa aktar</button></header>
 <div id="notices"></div>
 <div id="proposals"></div>
 <div id="installs"></div>

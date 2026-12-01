@@ -51,6 +51,18 @@ Bu linklerle ilgili bilinmesi gerekenler:
 
 Veri `data/` klasöründe durur. Sunucuyu kapatıp açınca masa kaldığı yerden devam eder.
 
+## Oyunu başka bir kuruluma taşımak
+
+1. GM ekranının sağ üstündeki **Dışa aktar** düğmesine bas. Tarayıcı `masa-….alice.json` adında tek bir dosya indirir.
+   - Dosyada masanın tamamı var: haritalar ve görseller, tokenlar, zarlar, sohbet, sis, kurulu eklentilerin kodu ve sürümleri, oyuncular.
+   - **Gizli bilgiler de dosyada.** Dosyayı oyunculara verme.
+   - Geri alma geçmişi dosyaya girmez.
+   - Çalışmayan bir eklenti varsa dışa aktarım yapılmaz. Önce o eklentiyi düzelt ya da geri al.
+2. Diğer kurulumda `npm run import -- masa-….alice.json` çalıştır. Oyun `data/` klasörüne açılır; başka bir klasör için `--data ./klasör` ekle.
+   - İçinde oyun olan bir klasörün üzerine yazılmaz.
+   - Eklentilerin o kurulumdakinden farklı olanları dosyadaki haliyle kurulur. Böylece oyun dışa aktarıldığı kodla çalışır.
+3. `npm start` ile aç. GM ve oyuncu linkleri yenidir. Oyuncular yeni linkle katılıp eski adlarını girince kendi tokenlarına döner.
+
 ## Ajanla özellik eklemek
 
 Masaya yeni bir özelliği bir kodlama ajanına (Claude Code, Codex, pi vb.) anlatarak ekleyebilirsin:

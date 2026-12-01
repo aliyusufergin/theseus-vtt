@@ -8,7 +8,7 @@ import { writeAtomic } from '../core/store.ts';
 
 interface Meta { gmKey: string; joinKey: string; players: { id: string; name: string; token: string }[] }
 
-const key = () => randomBytes(18).toString('base64url');
+export const key = () => randomBytes(18).toString('base64url');
 
 export class Identity {
   private meta: Meta;

@@ -34,6 +34,7 @@
 - `npm run ext -- test [klasör…]`: eklentilerin senaryolarını sahte masada koşar (klasörsüz: `extensions/` içindekilerin hepsi).
 - `node dist/test-e2e/look-proposal.js <klasör>`: GM'in öneri onay ekranının görüntüsü.
 - Testlerde sunucu test süreciyle aynı süreçte çalışır: oradan komut satırı aracını `execFileSync` ile çağırmak sunucuyu kilitler; `execFile` kullan. `pkill -f` kendi kabuğunu da öldürebilir.
+- `npm run import -- <dosya> [--data klasör]`: dışa aktarılan oyunu boş bir klasöre açar.
 - `npm run typecheck`. Masayı elle açmak için `npm start`; GM ve oyuncu linklerini yazdırır.
 
 ## Ortam

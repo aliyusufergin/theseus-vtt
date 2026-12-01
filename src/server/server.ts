@@ -11,6 +11,7 @@ import { Assets, MAX_ASSET_BYTES } from '../core/assets.ts';
 import { Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
 import { Proposals } from './proposals.ts';
+import { exportTable } from './transfer.ts';
 
 const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
 
@@ -120,6 +121,16 @@ export async function startServer(o: ServerOptions) {
         catch (e) { r = { error: String((e as Error)?.message ?? e) }; }
         res.writeHead(r && typeof r === 'object' && 'error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
       });
+      return;
+    }
+    if (path === '/export' && req.method === 'GET') {
+      // The whole game, hidden information included: GM only.
+      if (userOf(req)?.role !== 'gm') { res.writeHead(403).end(); return; }
+      exportTable(table, assets, ids).then(r => {
+        if ('error' in r) { res.writeHead(409, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r)); return; }
+        const name = `masa-${new Date(r.at).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.alice.json`;
+        res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'content-disposition': `attachment; filename="${name}"` }).end(JSON.stringify(r));
+      }, e => { res.writeHead(500, HEADERS).end(String(e?.message ?? e)); });
       return;
     }
     const asset = /^\/asset\/([0-9a-f]{64})$/.exec(path);

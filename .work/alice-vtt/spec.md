@@ -78,9 +78,8 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
 ## Route
 
-1. **Dışa aktarım.** Bir oyunu başka bir kuruluma taşımak (Done means 7).
-2. **Grupla ilk gerçek oturum.** Kullanıcı yapar. **MILESTONE**
-3. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Grupla ilk gerçek oturum.** Kullanıcı yapar. **MILESTONE**
+2. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: çizim tarafının sorunu; gerçek cihazda ölçülmeli,

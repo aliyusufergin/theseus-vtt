@@ -98,6 +98,11 @@ export class Table {
   /** Where the log is now: a point rollback() can return to. Runs in turn, after what is queued. */
   mark(): Promise<number> { return this.serial(async () => this.seq); }
 
+  /** The whole table at one moment, in turn with commands: state, where the log is, what is installed and what is stopped. */
+  capture(): Promise<{ state: TableState; seq: number; sources: ExtensionSource[]; stopped: ExtStatus[] }> {
+    return this.serial(async () => ({ state: structuredClone(this.state), seq: this.seq, sources: this.sources(), stopped: this.statuses().filter(s => s.status !== 'running') }));
+  }
+
   /** What happened after seq: the log entries a rollback to seq would undo. */
   after(seq: number): LogEntry[] { return this.store.entriesAfter(seq); }
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, appendFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, appendFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Table, type Commit } from '../src/core/table.ts';
@@ -551,4 +551,107 @@ test('a rollback cut short by a crash is finished when the server starts; a stal
   assert.deepEqual(JSON.parse(readFileSync(join(d, 'checkpoints.json'), 'utf8')), []);
   assert.ok(!existsSync(join(d, 'rollback.json')) && !existsSync(join(d, 'extensions', 'notes.json')));
   await srv.close();
+});
+
+test('export and import: the game, hidden information, images, players and extensions open on another installation exactly as they were', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { importTable } = await import('../src/server/transfer.ts');
+  const { WebSocket } = await import('ws');
+  const sharp = (await import('sharp')).default;
+  const d1 = dir(), bare = dir(); // bare: another installation, without a single built-in extension
+  let srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d1, extDir: 'extensions', clientDir: 'dist/client' });
+  const base = () => `http://127.0.0.1:${srv.port}`;
+  const get = (path: string, key?: string) => fetch(base() + path, { headers: key ? { authorization: 'Bearer ' + key } : {} });
+  const a = srv.ids.join(srv.ids.joinKey, 'Ayşe') as { user: User; token: string };
+  const b = srv.ids.join(srv.ids.joinKey, 'Bora') as { user: User; token: string };
+  const g: User = { id: 'gm', name: 'GM', role: 'gm' };
+  const run = async (u: User, e: string, c: string, args: unknown) => assert.deepEqual(await srv.table.command(u, e, c, args), { ok: true }, `${e}.${c}`);
+
+  // A game in progress, with everything a player must not see.
+  const png = await sharp({ create: { width: 1000, height: 600, channels: 3, background: '#7a9a5a' } }).png().toBuffer();
+  const up = await (await fetch(base() + '/asset', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: png })).json();
+  await run(g, 'fog', 'enable', { on: true });
+  await run(g, 'map', 'setMap', { asset: up.hash });
+  await run(g, 'fog', 'reveal', { x: 0, y: 0, w: 300, h: 300 });
+  await run(g, 'tokens', 'add', { name: 'Gizli Ork', x: 100, y: 100, hidden: true });
+  await run(g, 'tokens', 'add', { name: 'Sisteki Ork', x: 800, y: 400 });
+  await run(a.user, 'tokens', 'add', { name: 'Ayşe', x: 900, y: 500 });
+  await run(a.user, 'dice', 'roll', { expr: '1d20', hidden: true });
+  await run(g, 'chat', 'say', { text: 'sadece Bora', to: b.user.id, toName: 'Bora' });
+  // An extension the GM approved from an agent travels too, with its hidden data.
+  const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const inbox: any[] = [];
+  gm.on('message', m => inbox.push(JSON.parse(String(m))));
+  await new Promise(r => gm.on('open', r));
+  gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.3.0' }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
+  const p = await (await fetch(base() + '/proposals', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [notes], scenarios: [{ ext: 'notes', code: `export default [{ name: 'x', run() {} }]` }] }) })).json();
+  gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'approve' }));
+  for (let i = 0; i < 200 && !inbox.some(m => m.t === 'proposal-result'); i++) await new Promise(r => setTimeout(r, 20));
+  await run(g, 'notes', 'add', { text: 'hazine kapının arkasında' });
+  gm.close();
+
+  assert.equal((await get('/export')).status, 403);
+  assert.equal((await get('/export', a.token)).status, 403, 'players cannot export: the file holds hidden information');
+  const res = await get('/export', srv.ids.gmKey);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-disposition')!, /attachment; filename="masa-\d{12}\.alice\.json"/);
+  const file = await res.text();
+  const before = { state: structuredClone(srv.table.state), gm: srv.table.projection(g), ayse: srv.table.projection(a.user), bora: srv.table.projection(b.user), statuses: srv.table.statuses() };
+  const assetsBefore = Object.keys(JSON.parse(file).assets);
+  assert.ok(assetsBefore.includes(up.hash), 'the map image');
+  assert.ok(assetsBefore.length > 1, 'and the masked fog tiles');
+  // A stopped extension's code could not go along: refused rather than leaving its rules behind.
+  srv.table.fail('broken', '1.0.0', 'yüklenemedi');
+  const refused = await get('/export', srv.ids.gmKey);
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /broken/);
+  await srv.close();
+
+  // An extension with data whose folder is gone: its code cannot go along, so the export says so here, not on the other machine.
+  const gone = dir(), gd = dir();
+  for (const n of ['dice', 'chat']) { mkdirSync(join(gone, n)); for (const f of ['manifest.json', 'rules.ts', 'ui.ts']) if (existsSync(join('extensions', n, f))) writeFileSync(join(gone, n, f), readFileSync(join('extensions', n, f))); }
+  srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: gd, extDir: gone, clientDir: 'dist/client' });
+  await run(g, 'chat', 'say', { text: 'x' });
+  await srv.close();
+  rmSync(join(gone, 'chat'), { recursive: true });
+  srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: gd, extDir: gone, clientDir: 'dist/client' });
+  try {
+    const r = await get('/export', srv.ids.gmKey);
+    assert.equal(r.status, 409);
+    assert.match((await r.json()).error, /chat/);
+  } finally { await srv.close(); }
+
+  const d2 = join(dir(), 'oyun');
+  const r = await importTable(file, d2, bare);
+  assert.deepEqual(r.pinned.sort(), ['chat', 'dice', 'fog', 'map', 'notes', 'tokens'], 'with no built-ins here, every extension is kept from the file');
+  await assert.rejects(importTable(file, d2, bare), /boş değil/, 'never over an existing game');
+  const tampered = JSON.parse(file); tampered.assets[up.hash] = tampered.assets[up.hash].slice(0, -12) + 'AAAAAAAAAAA=';
+  await assert.rejects(importTable(JSON.stringify(tampered), join(dir(), 'x'), bare), /görsel eksik ya da değişmiş/, 'a damaged image is refused');
+  const noCode = JSON.parse(file); noCode.extensions = noCode.extensions.filter((s: any) => s.manifest.name !== 'fog');
+  await assert.rejects(importTable(JSON.stringify(noCode), join(dir(), 'x'), bare), /"fog" eklentisinin verisi var ama kodu yok/, 'never without the rules for data it holds');
+  assert.ok(!existsSync(join(dir(), 'x')));
+  const d3 = join(dir(), 'oyun');
+  assert.deepEqual((await importTable(file, d3, 'extensions')).pinned, ['notes'], 'same built-ins: only what differs is kept');
+
+  srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d2, extDir: bare, clientDir: 'dist/client' });
+  try {
+    assert.deepEqual(srv.table.state, before.state, 'the same state, hidden records included');
+    const byName = (l: ExtStatus[]) => [...l].sort((x, y) => x.name.localeCompare(y.name));
+    assert.deepEqual(byName(srv.table.statuses()), byName(before.statuses), 'the same extensions and versions, all running');
+    assert.equal(srv.ids.byGmKey(JSON.parse(readFileSync(join(d1, 'table.json'), 'utf8')).gmKey), undefined, 'the old GM link does not open the new table');
+    const a2 = srv.ids.join(srv.ids.joinKey, 'Ayşe') as { user: User; token: string };
+    const b2 = srv.ids.join(srv.ids.joinKey, 'Bora') as { user: User; token: string };
+    assert.equal(a2.user.id, a.user.id, 'a player rejoining by name is the same player');
+    assert.deepEqual(srv.table.projection(g), before.gm);
+    assert.deepEqual(srv.table.projection(a2.user), before.ayse, 'each player sees exactly what they saw');
+    assert.deepEqual(srv.table.projection(b2.user), before.bora);
+    assert.ok(!JSON.stringify(before.bora).includes('Gizli Ork') && !JSON.stringify(before.bora).includes('Sisteki Ork') && !JSON.stringify(before.bora).includes('hazine'));
+    assert.equal((await get('/asset/' + up.hash, srv.ids.gmKey)).status, 200, 'the map image is there');
+    assert.equal((await get('/asset/' + up.hash, a2.token)).status, 404, 'and still GM-only');
+    const tile = Object.values((srv.table.projection(a2.user).fog as any).fogtiles as Record<string, any>)[0].asset;
+    assert.equal((await get('/asset/' + tile, a2.token)).status, 200, 'the player\'s masked tile is there');
+    assert.deepEqual(await srv.table.command(a2.user, 'dice', 'roll', { expr: '1d6' }), { ok: true }, 'the game goes on');
+    assert.equal(srv.table.seq, JSON.parse(file).seq + 1, 'the log continues where the game was');
+  } finally { await srv.close(); }
 });

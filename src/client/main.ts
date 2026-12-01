@@ -74,6 +74,7 @@ function onMessage(sock: WebSocket, m: any) {
     $('join').hidden = true; $('error').hidden = true;
     $('me').textContent = `${me!.name} (${me!.role === 'gm' ? 'GM' : 'oyuncu'})`;
     setConn(true, 'bağlı');
+    $('export').hidden = me!.role !== 'gm';
     if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
     if (m.proposals) showProposals(m.proposals);
@@ -176,6 +177,22 @@ function confirmRollback(l: { id: string; at: number; total: number; byExt: Reco
   ];
   if (confirm(lines.join('\n'))) ws?.send(JSON.stringify({ t: 'proposal', id: l.id, action: 'rollback', seen: l.total }));
 }
+
+// GM: the whole game as one file, to open on another installation (npm run import).
+$('export').onclick = async () => {
+  const b = $<HTMLButtonElement>('export');
+  b.disabled = true;
+  try {
+    const r = await fetch('/export', { headers: auth() });
+    if (!r.ok) { const j = await r.json().catch(() => ({ error: 'dışa aktarılamadı (' + r.status + ')' })); return notice({ name: 'dışa aktarım', reason: j.error }); }
+    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'masa.alice.json';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await r.blob()); a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+  } catch (e) { notice({ name: 'dışa aktarım', reason: String(e) }); }
+  finally { b.disabled = false; }
+};
 
 const clock = (at: number) => new Date(at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 

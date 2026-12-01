@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 
 const node = { bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', logLevel: 'warning', sourcemap: 'inline' };
-await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts', 'agent/cli': 'src/agent/cli.ts', 'agent/worker': 'src/agent/worker.ts' }, outdir: 'dist' });
+await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts', 'server/import': 'src/server/import.ts', 'agent/cli': 'src/agent/cli.ts', 'agent/worker': 'src/agent/worker.ts' }, outdir: 'dist' });
 await build({ bundle: true, platform: 'browser', format: 'esm', target: 'es2022', logLevel: 'warning', entryPoints: ['src/client/main.ts'], outfile: 'dist/client/client.js' });
 mkdirSync('dist/client', { recursive: true });
 copyFileSync('src/client/index.html', 'dist/client/index.html');
