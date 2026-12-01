@@ -13,10 +13,16 @@
   - kapanışta açık HTTP bağlantıları kesiliyor (önceden Ctrl+C takılabiliyordu).
 - **Sohbet** (`extensions/chat`): herkese açık mesaj ve fısıltı.
 - **Doğrulama:**
-  - `npm test`: 15 test.
+  - `npm test`: 19 test.
   - `npm run test:e2e`: 15 adım. Oyuncuya inen her görsel piksel piksel taranıyor. Negatif kontrol yapıldı: maskeleme bozulunca test sızıntıyı yakalıyor.
   - `node dist/test-e2e/bench-fog.js`: 8000×8000 haritayı karolara bölme 2 sn, alan açma 0,26 sn, token taşıma 0,09 ms.
   - `node dist/test-e2e/look.js <klasör>`: ekran görüntüleri.
+- **Bağımsız kontrol yapıldı ve bulgular düzeltildi** (journal'a bakın). Düzeltilmeyen notlar:
+  - Her alan açma yeni maskeli karo dosyaları yazıyor, ve bunlar silinmiyor (gerçek bir haritada oturum başına yüzlerce MB olabilir).
+  - 8000×8000 bir haritayı yüklemek komut kuyruğunu yaklaşık 2 saniye bekletiyor.
+  - Sis hücre boyutu sis açıldığı andaki ızgaradan alınıyor; ızgara sonra değişirse çizilen ızgarayla hizası kayıyor.
+  - Fogdaki bir tokenın varlığı hata mesajlarından anlaşılabiliyor; gizli tokenlar için bu kapatıldı.
+  - `/ext/*.js` kimlik sormadan veriliyor; eklenti koduna sır yazılmamalı.
 - **Bilinen sınırlar:**
   - GM'in tarayıcısı 8000×8000 haritanın bütün karolarını yüklüyor (yaklaşık 256 MB). Telefondaki oyuncu sadece açık alanı alıyor.
   - Istemci tarafında kare hızı ölçülmedi (Done means 6).

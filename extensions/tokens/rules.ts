@@ -8,6 +8,8 @@ const num = (v: unknown, min: number, max: number) => { const n = Number(v); ret
 const COLOR = /^#[0-9a-fA-F]{6}$/;
 const vis = (t: Token) => (t.hidden ? [] : 'all') as 'all' | string[];
 const mayChange = (ctx: Ctx, t: Token) => ctx.user.role === 'gm' || t.owner === ctx.user.id;
+/** A token the player may not see answers like a missing one, so errors reveal nothing. */
+const find = (ctx: Ctx, id: unknown) => { const t = ctx.get('tokens', String(id)) as Token | undefined; return t && (!t.hidden || ctx.user.role === 'gm') ? t : undefined; };
 
 export default {
   commands: {
@@ -22,7 +24,7 @@ export default {
       ctx.put('tokens', ctx.newId(), t, { visibleTo: vis(t) });
     },
     move(ctx: Ctx, a: { id?: string; x?: number; y?: number }) {
-      const t = ctx.get('tokens', String(a?.id)) as Token | undefined;
+      const t = find(ctx, a?.id);
       if (!t) return { error: 'Token yok' };
       if (!mayChange(ctx, t)) return { error: 'Bu tokenı taşıyamazsın' };
       const x = num(a.x, -1e5, 1e5), y = num(a.y, -1e5, 1e5);
@@ -30,14 +32,14 @@ export default {
       ctx.put('tokens', String(a.id), { ...t, x, y }, { visibleTo: vis(t) });
     },
     remove(ctx: Ctx, a: { id?: string }) {
-      const t = ctx.get('tokens', String(a?.id)) as Token | undefined;
+      const t = find(ctx, a?.id);
       if (!t) return { error: 'Token yok' };
       if (!mayChange(ctx, t)) return { error: 'Bu tokenı silemezsin' };
       ctx.del('tokens', String(a.id));
     },
     setHidden(ctx: Ctx, a: { id?: string; hidden?: boolean }) {
       if (ctx.user.role !== 'gm') return { error: 'Bunu sadece GM yapabilir' };
-      const t = ctx.get('tokens', String(a?.id)) as Token | undefined;
+      const t = find(ctx, a?.id);
       if (!t) return { error: 'Token yok' };
       const next = { ...t, hidden: !!a.hidden };
       ctx.put('tokens', String(a.id), next, { visibleTo: vis(next) });

@@ -246,3 +246,62 @@ test('reactions: an extension can respond to another one\'s change; clients hear
   assert.equal(t.projection(gm).echo.seen.last, 1);
   t.close();
 });
+
+test('fog turned on before any map: the first map arrives fully fogged', async () => {
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  assert.deepEqual(await t.command(gm, 'fog', 'enable', { on: true }), { ok: true });
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 700, height: 700, channels: 3, background: '#7a9a5a' } }).png().toBuffer();
+  await t.command(gm, 'map', 'setMap', { asset: (assets.put(png) as { hash: string }).hash });
+  assert.equal(t.projection(bora).map.tiles, undefined);
+  assert.equal(Object.keys(t.projection(gm).map.tiles).length, 4);
+  t.close();
+});
+
+test('a visibility extension that fails to load leaves players seeing nothing, not everything', async () => {
+  const d = dir();
+  const t = await table(d);
+  await t.install(ext('veil', `export default { commands: { on(ctx) { ctx.put('s', 'x', 1); } }, see: () => false }`));
+  await t.command(gm, 'veil', 'on', {});
+  await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
+  assert.deepEqual(t.projection(bora), {});
+  t.close();
+  const t2 = await table(d);
+  await t2.install(ext('veil', `throw new Error('broken')`));
+  assert.deepEqual(t2.projection(bora), {}, 'fails closed');
+  assert.ok(Object.keys(t2.projection(gm)).length > 0, 'the GM still sees the table');
+  t2.close();
+});
+
+test('a write after the command has returned is an error, not silently lost', async () => {
+  const t = await table();
+  const statuses: ExtStatus[] = [];
+  t.onStatus = s => statuses.push(s);
+  await t.install(ext('late', `let saved; export default { commands: { go(ctx) { saved = ctx; }, later() { saved.put('a', 'b', 1); } } }`));
+  await t.command(ayse, 'late', 'go', {});
+  const r = await t.command(ayse, 'late', 'later', {});
+  assert.equal(r.ok, false); assert.match((r as any).error, /await/);
+  t.close();
+});
+
+test('assets: a player cannot unlock an image by writing its hash into something they can see', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const d = dir();
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' });
+  const base = `http://127.0.0.1:${srv.port}`;
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: '#ff0000' } }).png().toBuffer();
+  const up = await (await fetch(base + '/asset', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: png })).json();
+  const j = srv.ids.join(srv.ids.joinKey, 'Bora')!;
+  const get = () => fetch(`${base}/asset/${up.hash}`, { headers: { authorization: 'Bearer ' + j.token } }).then(r => r.status);
+  assert.equal(await get(), 404);
+  await srv.table.command(j.user, 'chat', 'say', { text: up.hash });
+  await srv.table.command(j.user, 'dice', 'roll', { expr: '1d4', label: up.hash });
+  assert.equal(await get(), 404);
+  assert.equal((await fetch(`${base}/asset/${up.hash}`, { headers: { authorization: 'Bearer ' + srv.ids.gmKey } })).status, 200);
+  await srv.close();
+});

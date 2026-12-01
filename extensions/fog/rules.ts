@@ -30,8 +30,12 @@ export function revealed(f: FogState, x: number, y: number, w = 0, h = 0): boole
 
 const gmOnly = (ctx: Ctx) => (ctx.user.role === 'gm' ? null : { error: 'Bunu sadece GM yapabilir' });
 
-function fresh(scene: Scene, ctx: Ctx, on: boolean): FogState {
-  const cell = scene.grid || 50, cols = Math.ceil(scene.width / cell), rows = Math.ceil(scene.height / cell);
+/** All fogged. Without a map, an empty grid whose rev matches no map, so the first map's tiles stay hidden too. */
+function fresh(scene: Scene | undefined, on: boolean): FogState {
+  if (!scene) return { on, cell: 50, cols: 0, rows: 0, rev: '', bits: '' };
+  // Cells follow the grid, but never more than ~300k of them, so the state stays a small record.
+  const cell = Math.max(scene.grid || 50, Math.ceil(Math.sqrt((scene.width * scene.height) / 300000)));
+  const cols = Math.ceil(scene.width / cell), rows = Math.ceil(scene.height / cell);
   return { on, cell, cols, rows, rev: scene.rev, bits: Buffer.alloc(Math.ceil((cols * rows) / 8)).toString('base64') };
 }
 
@@ -89,10 +93,8 @@ export default {
   commands: {
     async enable(ctx: Ctx, a: { on?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
-      const s = scene(ctx);
-      if (!s) return { error: 'Önce bir harita yükle' };
-      const old = state(ctx);
-      await save(ctx, old && old.rev === s.rev ? { ...old, on: !!a?.on } : fresh(s, ctx, !!a?.on));
+      const s = scene(ctx), old = state(ctx);
+      await save(ctx, old && old.rev === (s?.rev ?? '') ? { ...old, on: !!a?.on } : fresh(s, !!a?.on));
     },
     async reveal(ctx: Ctx, a: { x?: number; y?: number; w?: number; h?: number; show?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
@@ -118,7 +120,7 @@ export default {
     if (change.ext !== 'map' || !change.ops.some(o => o.coll === 'tiles' || o.coll === 'scene')) return;
     const f = state(ctx), s = scene(ctx);
     if (!f || !s) return;
-    if (f.rev !== s.rev) await save(ctx, fresh(s, ctx, f.on)); // the cell size stays as it was when fog started
+    if (f.rev !== s.rev) await save(ctx, fresh(s, f.on)); // the cell size stays as it was when fog started
     else if (change.ops.some(o => o.coll === 'tiles')) await syncTiles(ctx, f);
   },
 

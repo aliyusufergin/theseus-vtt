@@ -32,3 +32,4 @@
   - Harita 512 px'lik karolara bölünüyor ve tam görsel sadece GM'de. Kısmen açık karolar sunucuda maskeleniyor (sharp, çekirdeğin `ctx.images`'ı üzerinden).
   - Görünürlük artık sadece yazma anındaki `visibleTo` değil, eklentilerin `see` kuralları da giriyor. Bu yüzden sunucu her bağlantının elindeki kayıtları takip edip fark gönderiyor.
   - Bulunan açık: sis açıkken yüklenen yeni harita, sis tepki verene kadar eski açık alana göre görünüyordu. Düzeltme iki katmanlı: komutun ve tepkilerin sonucu birlikte gönderiliyor, ve karolar ait oldukları haritayı taşıyor.
+  - Bağımsız kontrolün düzelttirdikleri: ilk harita sis açılamadan oyunculara gidiyordu (sis artık haritasız da açılıyor); görsel kuralı sohbete yazılan bir hash'le aşılabiliyordu (artık sadece `asset` alanı); yüklenemeyen bir sis her şeyi açık bırakıyordu (artık oyuncular hiçbir şey görmüyor); ince ızgarada sis kaydı 64 KB'ı aşıyordu; geç yazmalar sessizce kayboluyordu.

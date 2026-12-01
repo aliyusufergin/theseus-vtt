@@ -78,7 +78,6 @@ export class Table {
       const v = `${version}+${hash}`;
       if (this.state.installed[name] !== v) this.commit({ seq: 0, at: Date.now(), kind: 'install', ext: name, v });
       const loaded: Loaded = { source };
-      this.exts.set(name, loaded);
       if (source.rules !== undefined) {
         try {
           const mod = await import('data:text/javascript;base64,' + Buffer.from(source.rules).toString('base64'));
@@ -88,6 +87,7 @@ export class Table {
           this.onStatus?.({ name, version, status: 'stopped', reason: loaded.failed });
         }
       }
+      this.exts.set(name, loaded); // only now: a replacement's rules are never half-there
       this.onUiChange?.();
       this.onCommit?.({ ext: name, ops: [], refilter: true }); // its visibility rule may have changed
     });
@@ -137,8 +137,10 @@ export class Table {
   private async run(ext: string, user: User, where: string, f: (ctx: Ctx) => unknown): Promise<{ ok: true; ops: Op[] } | { ok: false; error: string }> {
     const raw: unknown[] = [];
     let ops: Op[];
+    const ctx = this.ctx(ext, user, raw);
     try {
-      const res: any = await f(this.ctx(ext, user, raw));
+      const res: any = await f(ctx);
+      ctx.done = true;
       if (res && typeof res === 'object' && 'error' in res) return { ok: false, error: String(res.error) };
       ops = validateOps(raw);
     } catch (e) {
@@ -157,6 +159,7 @@ export class Table {
   visible(user: User, ext: string, coll: string, id: string, rec: Rec): boolean {
     if (!canSee(user, rec.visibleTo)) return false;
     if (user.role === 'gm') return true;
+    if (this.blind()) return false;
     for (const [name, l] of this.exts) {
       const see = l.rules?.see;
       if (typeof see !== 'function') continue;
@@ -168,6 +171,15 @@ export class Table {
       }
     }
     return true;
+  }
+
+  /**
+   * An extension that holds data but failed to load might have been a visibility rule (fog, say).
+   * Until it loads, players get nothing rather than everything. The GM sees why in the status.
+   */
+  private blind(): boolean {
+    for (const [name, l] of this.exts) if (l.failed && this.state.exts[name.replace(/^!/, '')]) return true;
+    return false;
   }
 
   projection(user: User): Projection {
@@ -203,22 +215,24 @@ export class Table {
     };
   }
 
-  private ctx(ext: string, user: User, ops: unknown[]): Ctx {
+  private ctx(ext: string, user: User, ops: unknown[]): Ctx & { done?: boolean } {
     const images = this.images;
-    return {
+    const late = () => { if (ctx.done) throw new Error('komut bittikten sonra yazılamaz (await unutulmuş olabilir)'); };
+    const ctx: Ctx & { done?: boolean } = {
       ...this.reader(ext),
       user: { ...user },
       random: sides => randomInt(1, Math.floor(sides) + 1),
       now: () => Date.now(),
       newId: () => randomUUID(),
-      put: (coll, id, data, opts) => { ops.push({ op: 'put', coll, id, data, visibleTo: opts?.visibleTo ?? 'all' }); },
-      del: (coll, id) => { ops.push({ op: 'del', coll, id }); },
+      put: (coll, id, data, opts) => { late(); ops.push({ op: 'put', coll, id, data, visibleTo: opts?.visibleTo ?? 'all' }); },
+      del: (coll, id) => { late(); ops.push({ op: 'del', coll, id }); },
       ext: name => this.reader(name),
       images: {
         tile: (asset, size) => { if (!images) throw new Error('no image store'); return images.tile(asset, size); },
         mask: (asset, rects) => { if (!images) throw new Error('no image store'); return images.mask(asset, rects); },
       },
     };
+    return ctx;
   }
 
   /** Log first, then apply: what clients see has always been written down. */

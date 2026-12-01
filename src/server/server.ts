@@ -65,8 +65,9 @@ export async function startServer(o: ServerOptions) {
     const k = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
     return ids.byGmKey(k) ?? ids.byToken(k);
   };
-  /** A player may fetch an asset only if a record they can see mentions its hash. */
-  const mayFetch = (user: User, hash: string) => user.role === 'gm' || JSON.stringify(table.projection(user)).includes(hash);
+  /** A player may fetch an asset only if a record they can see names it in its `asset` field. */
+  const mayFetch = (user: User, hash: string) => user.role === 'gm' || Object.values(table.projection(user)).some(cs =>
+    Object.values(cs).some(rs => Object.values(rs).some(d => !!d && typeof d === 'object' && (d as { asset?: unknown }).asset === hash)));
 
   const http: Server = createServer((req, res) => {
     const path = new URL(req.url ?? '/', 'http://x').pathname;

@@ -22,7 +22,7 @@ export class Images {
   /** Cut an image into size×size tiles (edge tiles are smaller). Each tile becomes an asset. */
   async tile(hash: string, size: number): Promise<{ width: number; height: number; tiles: Tile[] }> {
     const a = this.load(hash);
-    const { data, info } = await sharp(a.buf, { limitInputPixels: 20000 * 20000 }).rotate().raw().toBuffer({ resolveWithObject: true });
+    const { data, info } = await sharp(a.buf, { limitInputPixels: 10000 * 10000 }).rotate().raw().toBuffer({ resolveWithObject: true });
     const raw = { raw: { width: info.width, height: info.height, channels: info.channels } };
     const out = a.type === 'image/png' ? 'image/png' : 'image/jpeg';
     const tiles: Tile[] = [];
