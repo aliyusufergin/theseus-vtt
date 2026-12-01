@@ -23,6 +23,6 @@ for (const h of hosts) console.log(`  http://${h}:${srv.port}/#gm=${srv.ids.gmKe
 console.log('\nOyuncu linki (oyunculara gönder):');
 for (const h of hosts) console.log(`  http://${h}:${srv.port}/#join=${srv.ids.joinKey}`);
 for (const s of srv.table.statuses()) console.log(`\nEklenti: ${s.name} ${s.version} (${s.status}${s.reason ? ': ' + s.reason : ''})`);
-srv.table.onStatus = (prev => (s: any) => { prev?.(s); console.log(`Eklenti durdu: ${s.name}: ${s.reason}`); })(srv.table.onStatus);
+srv.table.onStatus = (prev => (s: any) => { prev?.(s); console.log(`Eklenti ${s.status === "error" ? "hatası" : "durdu"}: ${s.name}: ${s.reason}`); })(srv.table.onStatus);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, async () => { await srv.close(); process.exit(0); });

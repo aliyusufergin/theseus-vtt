@@ -1,9 +1,9 @@
-// Builds server, sandbox worker, browser client and tests into dist/.
+// Builds server, browser client and tests into dist/.
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readdirSync, existsSync } from 'node:fs';
 
 const node = { bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', logLevel: 'warning', sourcemap: 'inline' };
-await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts', 'sandbox-worker': 'src/core/sandbox/worker.ts' }, outdir: 'dist' });
+await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts' }, outdir: 'dist' });
 await build({ bundle: true, platform: 'browser', format: 'esm', target: 'es2022', logLevel: 'warning', entryPoints: ['src/client/main.ts'], outfile: 'dist/client/client.js' });
 mkdirSync('dist/client', { recursive: true });
 copyFileSync('src/client/index.html', 'dist/client/index.html');

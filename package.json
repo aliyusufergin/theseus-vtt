@@ -16,7 +16,6 @@
   },
   "dependencies": {
     "esbuild": "^0.28.2",
-    "quickjs-emscripten": "^0.32.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

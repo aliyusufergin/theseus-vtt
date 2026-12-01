@@ -35,6 +35,8 @@ export type ClientOp =
 export type Projection = Record<string, Record<string, Record<string, unknown>>>;
 
 export interface Manifest { name: string; version: string; rules?: string; ui?: string }
+/** rules: an ES module (server); ui: an ES module for the browser. Both already bundled. */
 export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string }
 
-export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped'; reason?: string };
+/** 'error': one command failed, the extension keeps running. 'stopped': it could not load. */
+export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped' | 'error'; reason?: string };

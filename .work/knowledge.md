@@ -18,12 +18,15 @@
 - **Kalıcı veriyi değiştiren her şema değişikliği bir migration ile gelir.** Kod ve şema birlikte sürümlenir.
 - **Ajanın "bitti" demesi doğrulama değildir.** Headless sahte masada senaryolar koşulur.
 
+## Eklenti biçimi
+- Klasörde `manifest.json` (`name`, `version`, `rules`, `ui`). `rules`: `export default { commands: { ad(ctx, args) {…} } }`, sunucuda çalışır. `ui`: `export default function mount(el, table)`, tarayıcıda kendi paneline yerleşir. İkisi de esbuild ile paketlenir; TypeScript ve npm kullanılabilir. Örnek: `extensions/dice`.
+
 ## Performans
 - Kapalı kutu denemesinin ölçümleri `spikes/sandbox/RESULTS.md`'de (tarihçe). Hâlâ geçerli olan: harita boyutu darboğaz değil; yavaş CPU'da asıl maliyet görüş hesabı ve yazılımla çizim.
 
 ## Nasıl kontrol edilir
-- `npm test`: çekirdek testleri (gizli zar, yeniden başlatma, bozuk eklentiler), yaklaşık 5 sn.
-- `npm run test:e2e`: gerçek tarayıcıda GM ve iki oyuncu (biri telefon emülasyonunda); ağ trafiğinde sızıntı, iframe'in ağa çıkması, yeniden yükleme, sunucunun yeniden başlatılması. Chromium kütüphaneleri için aşağıdaki Ortam bölümüne bak.
+- `npm test`: çekirdek testleri (gizli zar, yeniden başlatma, hatalı eklentiler), birkaç saniye.
+- `npm run test:e2e`: gerçek tarayıcıda GM ve iki oyuncu (biri telefon emülasyonunda); ağ trafiğinde sızıntı, yeniden yükleme, sunucunun yeniden başlatılması, canlı kurulan hatalı eklenti. Chromium kütüphaneleri için aşağıdaki Ortam bölümüne bak.
 - `npm run typecheck`. Masayı elle açmak için `npm start`; GM ve oyuncu linklerini yazdırır.
 
 ## Ortam

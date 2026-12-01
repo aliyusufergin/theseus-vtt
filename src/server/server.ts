@@ -14,8 +14,7 @@ import { readExtensions } from './extensions.ts';
 export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions }
 
 const HEADERS = {
-  // frame-src 'none' stops extension iframes from navigating to leak data; srcdoc frames still load.
-  'content-security-policy': "frame-src 'none'; object-src 'none'; base-uri 'none'",
+  'content-security-policy': "object-src 'none'; base-uri 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-store',
@@ -24,7 +23,7 @@ const HEADERS = {
 export async function startServer(o: ServerOptions) {
   const table = new Table(new Store(o.dataDir), o.table);
   const ids = new Identity(o.dataDir);
-  for (const r of readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  for (const r of await readExtensions(o.extDir)) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
 
   const conns = new Map<WebSocket, User>();
   const send = (ws: WebSocket, m: unknown) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m)); };
@@ -36,14 +35,23 @@ export async function startServer(o: ServerOptions) {
     }
   };
   table.onStatus = s => { for (const [ws, user] of conns) if (user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
-  table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: table.uis() }); };
+  const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v }));
+  table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
 
   const files: Record<string, [string, string]> = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
   };
   const http: Server = createServer((req, res) => {
-    const f = files[new URL(req.url ?? '/', 'http://x').pathname];
+    const path = new URL(req.url ?? '/', 'http://x').pathname;
+    const ui = /^\/ext\/([A-Za-z0-9_-]+)\.js$/.exec(path);
+    if (ui && req.method === 'GET') {
+      const u = table.uis().find(u => u.name === ui[1]);
+      if (!u) { res.writeHead(404).end(); return; }
+      res.writeHead(200, { ...HEADERS, 'content-type': 'text/javascript; charset=utf-8' }).end(u.ui);
+      return;
+    }
+    const f = files[path];
     if (!f || req.method !== 'GET') { res.writeHead(404).end(); return; }
     res.writeHead(200, { ...HEADERS, 'content-type': f[1] }).end(readFileSync(join(o.clientDir, f[0])));
   });
@@ -54,7 +62,7 @@ export async function startServer(o: ServerOptions) {
     const welcome = (user: User, token?: string) => {
       conns.set(ws, user);
       send(ws, {
-        t: 'welcome', me: user, token, state: table.projection(user), exts: table.uis(),
+        t: 'welcome', me: user, token, state: table.projection(user), exts: uiList(),
         ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey } } : {}),
       });
     };

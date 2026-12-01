@@ -1,2 +1,3 @@
 - Kapalı kutu denemesi: kutu kalıyor; worker + bekçi, CSP'li iframe, büyük veri kutu dışında (spikes/sandbox/RESULTS.md).
 - Çekirdek iskeleti, zar eklentisiyle uçtan uca: otoriter durum, kayıt başına görünürlük, olay kaydı + snapshot, worker'da QuickJS + bekçi, üç katmanlı iframe (`npm test`, `npm run test:e2e`).
+- Kutu çekirdekten çıkarıldı: eklentiler esbuild ile paketlenen sıradan modüller; hata fırlatan komut yakalanıp GM'e gösteriliyor, arayüz kendi paneline yerleşiyor (`npm test`, `npm run test:e2e`).

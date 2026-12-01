@@ -1,5 +1,5 @@
-// Browser client: keeps the projection it is sent, reconnects on its own, and hosts each
-// extension's UI in a sandboxed iframe that can only talk to this page.
+// Browser client: keeps the projection it is sent, reconnects on its own, and mounts each
+// extension's UI module into its own panel.
 import type { ClientOp, Projection, User } from '../core/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -8,29 +8,13 @@ const gmKey = hash.get('gm'), joinKey = hash.get('join');
 const TOKEN = 'alice-vtt:token';
 
 let ws: WebSocket | undefined, me: User | undefined, state: Projection = {}, retries = 0, lastMsg = Date.now();
-let uiKey = '';
-const frames = new Map<string, HTMLIFrameElement>(); // ext -> iframe
-const pending = new Map<number, { frame: HTMLIFrameElement; cid: unknown }>();
-let nextCid = 1;
+let uiKey = '', nextCid = 1;
+type Result = { ok: boolean; error?: string };
+const pending = new Map<number, (r: Result) => void>();
 
-// Runs inside every extension iframe before the extension's own HTML.
-const BRIDGE = `(() => {
-  let cb = null, last = null, cid = 0; const waits = new Map();
-  window.table = {
-    onState(f) { cb = f; if (last) f(last.state, last.me); },
-    command(name, args) { return new Promise(res => { const id = ++cid; waits.set(id, res); parent.postMessage({ t: 'cmd', cid: id, name, args }, '*'); }); },
-  };
-  addEventListener('message', e => {
-    if (e.source !== parent) return;
-    const m = e.data;
-    if (m.t === 'state') { last = m; if (cb) cb(m.state, m.me); }
-    else if (m.t === 'ack') { const r = waits.get(m.cid); waits.delete(m.cid); if (r) r(m.ok ? { ok: true } : { ok: false, error: m.error }); }
-  });
-  parent.postMessage({ t: 'ready' }, '*');
-})();`;
-// The iframe's own policy: no network of any kind. With sandbox (opaque origin) and the host
-// page's frame-src 'none', this is the three-layer setup measured in spikes/sandbox/RESULTS.md.
-const IFRAME_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:";
+/** What an extension's UI module gets: `export default function mount(el, table) { … }`, optionally returning a cleanup. */
+interface Panel { el: HTMLElement; listeners: ((state: unknown, me: User) => void)[]; cleanup?: () => void }
+const panels = new Map<string, Panel>(); // ext -> panel
 
 function setConn(ok: boolean, text: string) { const c = $('conn'); c.dataset.ok = ok ? '1' : '0'; c.textContent = text; }
 function showError(text: string) { const e = $('error'); e.hidden = false; e.textContent = text; }
@@ -52,7 +36,7 @@ function connect() {
 function dropped(sock: WebSocket) {
   if (ws !== sock) return;
   ws = undefined; me = undefined;
-  for (const [cid, p] of pending) { ack(p, { ok: false, error: 'bağlantı koptu; komutun sonucu bilinmiyor' }); pending.delete(cid); }
+  for (const [cid, p] of pending) { p({ ok: false, error: 'bağlantı koptu; komutun sonucu bilinmiyor' }); pending.delete(cid); }
   retries++;
   setTimeout(connect, Math.min(5000, 300 * 2 ** retries));
 }
@@ -80,9 +64,9 @@ function onMessage(sock: WebSocket, m: any) {
     $('me').textContent = `${me!.name} (${me!.role === 'gm' ? 'GM' : 'oyuncu'})`;
     setConn(true, 'bağlı');
     if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
-    for (const s of m.statuses ?? []) if (s.status === 'stopped') notice(s);
+    for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
     mountPanels(m.exts);
-    for (const ext of frames.keys()) postState(ext);
+    for (const ext of panels.keys()) postState(ext);
     return;
   }
   if (m.t === 'delta') {
@@ -95,53 +79,54 @@ function onMessage(sock: WebSocket, m: any) {
     for (const ext of touched) postState(ext);
     return;
   }
-  if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); ack(p, m); } return; }
-  if (m.t === 'ext-status' && m.status === 'stopped') notice(m);
-  if (m.t === 'exts') { mountPanels(m.exts); return; }
+  if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); p(m.ok ? { ok: true } : { ok: false, error: m.error }); } return; }
+  if (m.t === 'ext-status' && m.status !== 'running') return notice(m);
+  if (m.t === 'exts') return mountPanels(m.exts);
 }
 
 function notice(s: { name: string; reason?: string }) {
   const d = document.createElement('div');
-  d.textContent = `"${s.name}" eklentisi durduruldu: ${s.reason ?? ''}`;
+  d.textContent = `"${s.name}" eklentisi: ${s.reason ?? ''}`;
   $('notices').append(d);
 }
 
-function mountPanels(exts: { name: string; version: string; ui: string }[]) {
-  const key = JSON.stringify(exts.map(e => [e.name, e.version]));
+function mountPanels(exts: { name: string; v: string }[]) {
+  const key = JSON.stringify(exts);
   if (key === uiKey) return;
   uiKey = key;
-  frames.clear();
-  const panels = $('panels');
-  panels.replaceChildren();
+  for (const p of panels.values()) try { p.cleanup?.(); } catch (e) { console.error(e); }
+  panels.clear();
+  const root = $('panels');
+  root.replaceChildren();
   for (const e of exts) {
-    const f = document.createElement('iframe');
-    f.setAttribute('sandbox', 'allow-scripts');
-    f.title = e.name;
-    f.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${IFRAME_CSP}"><script>${BRIDGE}</script>${e.ui}`;
-    frames.set(e.name, f);
-    panels.append(f);
+    const el = document.createElement('section');
+    el.className = 'panel'; el.dataset.ext = e.name;
+    root.append(el);
+    const panel: Panel = { el, listeners: [] };
+    panels.set(e.name, panel);
+    const table = {
+      get me() { return me; },
+      onState(cb: (state: unknown, me: User) => void) { panel.listeners.push(cb); if (me) cb(state[e.name] ?? {}, me); },
+      command: (name: string, args?: unknown) => command(e.name, name, args),
+    };
+    import(`/ext/${e.name}.js?v=${encodeURIComponent(e.v)}`)
+      .then(mod => { if (panels.get(e.name) === panel) panel.cleanup = mod.default(el, table) ?? undefined; })
+      .catch(err => { el.textContent = `"${e.name}" arayüzü yüklenemedi: ${err}`; });
   }
 }
 
 function postState(ext: string) {
-  frames.get(ext)?.contentWindow?.postMessage({ t: 'state', me, state: state[ext] ?? {} }, '*');
+  const p = panels.get(ext);
+  if (!p || !me) return;
+  for (const cb of p.listeners) try { cb(state[ext] ?? {}, me); } catch (e) { console.error(`"${ext}" arayüzünde hata`, e); }
 }
 
-function ack(p: { frame: HTMLIFrameElement; cid: unknown }, r: { ok: boolean; error?: string }) {
-  p.frame.contentWindow?.postMessage({ t: 'ack', cid: p.cid, ok: r.ok, error: r.error }, '*');
-}
-
-addEventListener('message', e => {
-  const entry = [...frames].find(([, f]) => f.contentWindow === e.source);
-  if (!entry) return;
-  const [ext, frame] = entry, m = e.data;
-  if (m?.t === 'ready') return postState(ext);
-  if (m?.t !== 'cmd') return;
-  if (!ws || ws.readyState !== WebSocket.OPEN || !me) return ack({ frame, cid: m.cid }, { ok: false, error: 'bağlantı yok' });
+function command(ext: string, name: string, args: unknown): Promise<Result> {
+  if (!ws || ws.readyState !== WebSocket.OPEN || !me) return Promise.resolve({ ok: false, error: 'bağlantı yok' });
   const cid = nextCid++;
-  pending.set(cid, { frame, cid: m.cid });
-  ws.send(JSON.stringify({ t: 'cmd', cid, ext, name: String(m.name), args: m.args }));
-});
+  ws.send(JSON.stringify({ t: 'cmd', cid, ext, name: String(name), args }));
+  return new Promise(res => pending.set(cid, res));
+}
 
 // The server pings every 15 s; silence means the connection died without a close event.
 setInterval(() => {

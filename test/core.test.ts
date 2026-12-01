@@ -12,7 +12,8 @@ import type { ExtensionSource, ExtStatus, User } from '../src/core/types.ts';
 const gm: User = { id: 'gm', name: 'GM', role: 'gm' };
 const ayse: User = { id: 'p-ayse', name: 'Ayşe', role: 'player' };
 const bora: User = { id: 'p-bora', name: 'Bora', role: 'player' };
-const dice = readExtension('extensions/dice');
+const dice = await readExtension('extensions/dice');
+/** rules: an ES module source, as the loader would produce after bundling. */
 const ext = (name: string, rules: string): ExtensionSource => ({ manifest: { name, version: '1.0.0' }, rules });
 const dir = () => mkdtempSync(join(tmpdir(), 'alice-vtt-'));
 
@@ -31,7 +32,7 @@ test('public roll reaches everyone; tagged with extension and version in the log
   assert.equal(r.rolls.length, 2); assert.equal(r.total, r.rolls[0] + r.rolls[1] + 1);
   const log = readFileSync(join(d, 'log.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.equal(log[0].kind, 'install');
-  assert.equal(log[1].ext, 'dice'); assert.match(log[1].v, /^0\.1\.0\+[0-9a-f]{12}$/); assert.equal(log[1].by, 'p-ayse');
+  assert.equal(log[1].ext, 'dice'); assert.match(log[1].v, /^0\.2\.0\+[0-9a-f]{12}$/); assert.equal(log[1].by, 'p-ayse');
   t.close();
 });
 
@@ -123,51 +124,53 @@ test('a torn last log line (crash mid-write) is dropped; earlier corruption refu
   assert.throws(() => new Table(new Store(d)), /line 2 is unreadable/);
 });
 
-const broken: Record<string, string> = {
-  'infinite loop': `defineExtension({ commands: { go() { for (;;) {} } } })`,
-  'memory bomb': `defineExtension({ commands: { go() { const a = []; for (;;) a.push(new Array(1e5).fill(1)); } } })`,
-  'throws': `defineExtension({ commands: { go() { throw new Error('boom'); } } })`,
-  'returns an op with extra fields': `defineExtension({ commands: { go() {} } });
-    globalThis.__call = () => JSON.stringify({ ops: [{ op: 'put', ext: 'dice', coll: 'rolls', id: 'x', data: 1, visibleTo: 'all' }] });`,
-  'writes to __proto__': `defineExtension({ commands: { go(ctx) { ctx.put('__proto__', 'token', 'X'); } } })`,
-  'returns garbage': `defineExtension({ commands: { go() {} } }); globalThis.__call = () => 'not json';`,
-  'has no network': `defineExtension({ commands: { go() { return { error: typeof fetch + typeof XMLHttpRequest + typeof WebSocket + typeof require + typeof process }; } } })`,
-};
-
-for (const [label, src] of Object.entries(broken)) {
-  test(`broken extension (${label}) is stopped, GM is told, dice keeps working`, async () => {
-    const t = await table();
-    const statuses: ExtStatus[] = [];
-    t.onStatus = s => statuses.push(s);
-    await t.install(ext('bad', src));
-    await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
-    const diceBefore = structuredClone(t.state.exts.dice);
-    const t0 = performance.now();
-    const r = await t.command(ayse, 'bad', 'go', {});
-    const ms = performance.now() - t0;
-    assert.equal(r.ok, false);
-    if (label === 'has no network') {
-      assert.equal((r as any).error, 'undefinedundefinedundefinedundefinedundefined');
-    } else {
-      assert.equal(statuses.length, 1, 'GM notified once'); assert.equal(statuses[0].name, 'bad');
-      assert.equal(t.statuses().find(s => s.name === 'bad')!.status, 'stopped');
-      assert.ok(ms < 1000, `stopped in ${ms.toFixed(0)} ms`);
-      assert.equal((await t.command(ayse, 'bad', 'go', {})).ok, false, 'stays stopped');
-    }
-    assert.deepEqual(t.state.exts.dice, diceBefore, 'other extension data untouched');
-    assert.equal(({} as any).token, undefined, 'Object.prototype untouched');
-    assert.equal(t.state.exts.bad, undefined);
-    assert.deepEqual(await t.command(bora, 'dice', 'roll', { expr: '1d6' }), { ok: true });
-    t.close();
-  });
-}
-
-test('an extension that hangs while loading is stopped', async () => {
+test('an extension that throws: caller gets an error, GM is told, nothing committed, everything keeps working', async () => {
   const t = await table();
   const statuses: ExtStatus[] = [];
   t.onStatus = s => statuses.push(s);
-  await t.install(ext('bad', 'for (;;) {}'));
-  assert.equal(statuses[0]?.name, 'bad');
+  await t.install(ext('bad', `export default { commands: {
+    async go(ctx) { ctx.put('things', 'a', 1); throw new Error('boom'); },
+    ok(ctx) { ctx.put('things', 'b', 2); },
+  } }`));
+  const r = await t.command(ayse, 'bad', 'go', {});
+  assert.equal(r.ok, false); assert.match((r as any).error, /boom/);
+  assert.deepEqual(statuses.map(s => [s.name, s.status]), [['bad', 'error']]);
+  assert.equal(t.state.exts.bad, undefined, 'ops of a failed command are not committed');
+  assert.deepEqual(await t.command(ayse, 'bad', 'ok', {}), { ok: true }, 'the extension keeps running');
+  assert.deepEqual(await t.command(bora, 'dice', 'roll', { expr: '1d6' }), { ok: true });
+  t.close();
+});
+
+test('malformed writes (prototype names, bad visibility, non-JSON) are refused and do not touch state', async () => {
+  const t = await table();
+  await t.install(ext('bad', `export default { commands: {
+    proto(ctx) { ctx.put('__proto__', 'token', 'X'); },
+    vis(ctx) { ctx.put('a', 'b', 1, { visibleTo: 'nobody' }); },
+    fn(ctx) { ctx.put('a', 'b', () => 1); },
+  } }`));
+  for (const c of ['proto', 'vis', 'fn']) assert.equal((await t.command(ayse, 'bad', c, {})).ok, false, c);
+  assert.equal(({} as any).token, undefined, 'Object.prototype untouched');
+  assert.equal(t.state.exts.bad, undefined);
+  t.close();
+});
+
+test('an extension cannot change committed state by mutating what it read', async () => {
+  const t = await table();
+  await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
+  const before = structuredClone(t.state.exts.dice);
+  await t.install(ext('dice', `export default { commands: { roll(ctx) { for (const r of ctx.list('rolls')) r.data.total = 999; } } }`));
+  await t.command(ayse, 'dice', 'roll', {});
+  assert.deepEqual(t.state.exts.dice, before);
+  t.close();
+});
+
+test('an extension that throws while loading is shown as stopped; others keep working', async () => {
+  const t = await table();
+  const statuses: ExtStatus[] = [];
+  t.onStatus = s => statuses.push(s);
+  await t.install(ext('bad', `throw new Error('cannot start')`));
+  assert.deepEqual(statuses.map(s => [s.name, s.status]), [['bad', 'stopped']]);
+  assert.equal((await t.command(ayse, 'bad', 'go', {})).ok, false);
   assert.deepEqual(await t.command(ayse, 'dice', 'roll', { expr: '1d6' }), { ok: true });
   t.close();
 });
@@ -176,7 +179,7 @@ test('dice can be replaced by another extension with the same name, live, keepin
   const t = await table();
   await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
   await t.install({ manifest: { name: 'dice', version: '9.0.0' }, rules:
-    `defineExtension({ commands: { roll(ctx) { ctx.put('rolls', ctx.newId(), { total: 42, n: ctx.list('rolls').length, at: ctx.now() }); } } })` });
+    `export default { commands: { roll(ctx) { ctx.put('rolls', ctx.newId(), { total: 42, n: ctx.list('rolls').length, at: ctx.now() }); } } }` });
   await t.command(bora, 'dice', 'roll', {});
   const rs = rolls(t, gm).sort((a, b) => a.at - b.at);
   assert.equal(rs.length, 2);
@@ -188,11 +191,11 @@ test('dice can be replaced by another extension with the same name, live, keepin
 test('extension folders: paths outside the folder and broken manifests are refused, others still load', async () => {
   const root = dir();
   const mk = (name: string, files: Record<string, string>) => { mkdirSync(join(root, name)); for (const [f, c] of Object.entries(files)) writeFileSync(join(root, name, f), c); };
-  mk('dice', { 'manifest.json': readFileSync('extensions/dice/manifest.json', 'utf8'), 'rules.js': dice.rules!, 'ui.html': dice.ui! });
+  mk('dice', { 'manifest.json': JSON.stringify({ name: 'dice', version: '1', rules: 'rules.js' }), 'rules.js': "export default { commands: { roll(ctx) { ctx.put('rolls', 'x', 1); } } }" });
   mk('escape', { 'manifest.json': JSON.stringify({ name: 'escape', version: '1', ui: '../dice/manifest.json' }) });
   mk('badjson', { 'manifest.json': '{' });
   mk('badname', { 'manifest.json': JSON.stringify({ name: 'bad name', version: '1' }) });
-  const results = readExtensions(root);
+  const results = await readExtensions(root);
   const errors = results.filter(r => !r.ok).map(r => (r as any).folder).sort();
   assert.deepEqual(errors, ['badjson', 'escape']);
   const t = new Table(new Store(dir()));

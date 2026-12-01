@@ -49,7 +49,7 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
    - *Nasıl kontrol edilir:* oyuncu tarayıcısının ağ trafiği ve tuttuğu veri incelenir.
 3. **Yerleşik özellikler gerçekten eklenti.** Harita, token, zar, sohbet ve sis eklenti olarak duruyor; çekirdekte bunlara özel kod yok.
    - *Nasıl kontrol edilir:* kod okunur. Ayrıca zar eklentisi, aynı adla kaydedilen başka bir eklentiyle canlı bir masada değiştirilir.
-4. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
+3. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
    - ajan özelliği yazar ve test masasında dener,
    - GM tarayıcıda şunları görür: senaryo sonuçları (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle) ve durum değişiklikleri,
    - GM onaylar ve özellik canlı masada çalışır.
@@ -78,12 +78,11 @@ Kod bilmeyen bir GM bile ne istediğini bir yapay zekâ ajanına anlatarak masas
 
 ## Route
 
-1. **Kutuyu çekirdekten çıkarmak.** QuickJS, worker, bekçi ve iframe köprüsü yerine sıradan modüller; hata fırlatan eklenti yakalanır, GM'e gösterilir.
-2. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
-3. **Grupla ilk gerçek oturum.** **MILESTONE**
-4. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
-5. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş, hata fırlatan eklenti senaryosu, dışa aktarım.
-6. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Temel eklentiler ve katılım.** Harita, token, sohbet, sis eklentileri, GM ve oyuncu rolleri, linkle katılım, internet üzerinden bağlantı.
+2. **Grupla ilk gerçek oturum.** **MILESTONE**
+3. **Ajan yüzeyi.** Dokümanlar, örnekler, sahte masa, MCP/CLI, test masası ve tarayıcıdaki onay/geri alma ekranı.
+4. **Dayanıklılık, geri alma ve dışa aktarım.** Kurulumdan önceki ana dönüş, hata fırlatan eklenti senaryosu, dışa aktarım.
+5. **Ajanla özellik ekleme ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: çizim tarafının sorunu; gerçek cihazda ölçülmeli,
