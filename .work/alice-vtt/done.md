@@ -1,7 +1,0 @@
-- Kapalı kutu denemesi: kutu kalıyor; worker + bekçi, CSP'li iframe, büyük veri kutu dışında (spikes/sandbox/RESULTS.md).
-- Çekirdek iskeleti, zar eklentisiyle uçtan uca: otoriter durum, kayıt başına görünürlük, olay kaydı + snapshot, worker'da QuickJS + bekçi, üç katmanlı iframe (`npm test`, `npm run test:e2e`).
-- Kutu çekirdekten çıkarıldı: eklentiler esbuild ile paketlenen sıradan modüller; hata fırlatan komut yakalanıp GM'e gösteriliyor, arayüz kendi paneline yerleşiyor (`npm test`, `npm run test:e2e`).
-- Temel eklentiler ve katılım: harita (karolu), token, sohbet, sis (sunucuda maskeli), GM/oyuncu linkleri, adla yeniden katılma, Cloudflare tüneli (`npm test`, `npm run test:e2e`, `test/tunnel-check.ts`).
-- Ajan yüzeyi: `AGENTS.md`, sahte masa ve senaryolar (`npm run ext -- test`), GM'e öneri (`npm run ext -- propose`), tarayıcıda onay kutusu, onaylananın kalıcı kurulumu; taze bir ajan sadece belgelerle `examples/initiative`'i yazdı (`npm test`, `npm run test:e2e`).
-- Geri alma: her onay bir geri alma noktası bırakır; GM ekranında "Geri al", önce neyin kaybolacağını gösterir, masayı ve dosyaları o ana döndürür, kesilenleri `data/undone/`'a yedekler, çökmeye dayanıklı. Hata fırlatan eklenti öneriyle kurulup tek tıkla geri alınıyor (Done means 5; `npm test`, `npm run test:e2e`).
-- Dışa aktarım: GM tarayıcıdan tek dosya indirir (durum, gizli bilgi, görseller, eklentilerin kodu ve sürümleri, oyuncular); `npm run import` boş bir klasöre açar; başka bir kurulumda GM ve oyuncu masayı aynı görüyor (Done means 7; `npm test`, `npm run test:e2e`).
