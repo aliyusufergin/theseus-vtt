@@ -56,7 +56,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 1. **Grupla gerçek oturum.** Proje sahibi sunucuyu kendisi kurar. En az üç oyuncu farklı cihazlardan (en az biri internet üzerinden, biri telefondan) hesap açmadan linkle katılır.
    - GM linki ile oyuncu linki ayrıdır. Oyuncu adını girer.
    - Sayfa yenilenir ya da bağlantı koparsa oyuncu aynı kimlik ve rolle döner.
-   - Telefondaki oyuncu dokunarak token taşıyabilir, zar atabilir ve sohbet edebilir; ekran düzeni cilasız olabilir.
+   - Telefondaki oyuncu dokunarak token taşıyabilir, zar atabilir ve sohbet edebilir.
    - Oturumda bir harita yüklenir; tokenlar taşınır, zar atılır, sohbet edilir, sis açılır.
    - *Nasıl kontrol edilir:* kullanıcının grubuyla en az iki saatlik gerçek bir oturum.
      - Yapılan bir işlem diğer cihazlarda yaklaşık bir saniye içinde görünür.
@@ -86,6 +86,13 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
    - *Nasıl kontrol edilir:* kullanıcı kendi telefonuna ve bilgisayarına kurar, masayı uygulamadan açar ve uygulamadan katılır.
 10. **Füzyon.** GM ajana kurulumunu hızlandırmasını söyler. Ajan füzyonlu sürümü çıkarır ve GM'e öneri olarak gönderir. Öneri ölçülen kazancı gösterir; bütün eklentilerin senaryoları ve çekirdeğin gizli bilgi testleri füzyonlu sürümde de tutar. GM onaylayınca masa o sürümle çalışır, tek tıkla standart sürüme döner.
     - *Nasıl kontrol edilir:* kullanıcı bunu kendisi yapar; ölçüm komutu farkı gösterir.
+12. **Arayüz gösterişli bir ürün.** Kullanıcı v0.2.0'ı açınca "bu ui ile pek oynanabilir gözükmüyor" dedi; görünüş, yerleşim, kullanım akışı ve telefon dördü de rahatsız etti, hedef olarak "gösterişli bir ürün"ü seçti.
+    - Bir oyun masası gibi görünür: özenli görsel tasarım, ikonlar, geçişler; tarayıcının çıplak kontrolleri ve İngilizce metin yok.
+    - Harita ana alandır; araçlar ve paneller onu boğmadan yerleşir.
+    - GM ve oyuncu ne yapacağını ekrandan anlar: harita yükleme, token ekleme ve taşıma, oyuncu davet etme, internetten açma (kalıcı adres dahil) masanın kendi ekranından bulunur.
+    - Telefonda oyuncu rahat oynar.
+    - Eklentilerin panelleri aynı görünümü kendiliğinden alır; eklenti API'si bozulmaz.
+    - *Nasıl kontrol edilir:* kullanıcı uygulamayı açıp masayı kurar ve telefondan katılır; oynanabilir ve gösterişli bulur. Performans ölçümü gerilemez.
 11. **Repo profesyonel.** README neyin ne olduğunu, kurulumu ve ekran görüntülerini gösterir; katkı rehberi, lisans, sürüm notları var; her yüklemede testler GitHub'da kendiliğinden koşar.
     - *Nasıl kontrol edilir:* GitHub sayfasına bakılır; son yüklemenin testleri yeşil.
 
@@ -110,9 +117,10 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 ## Route
 
-1. **Grupla ilk gerçek oturum.** Kullanıcı yapar; diğer maddeler beklemeden ilerler. **MILESTONE**
-2. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-3. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Arayüzün yeniden tasarımı** (Done means 12). Önce görsel yön kullanıcıya gösterilir; sonra GM ekranı, oyuncu ve telefon ekranı, başlangıç ekranı, internetten açma seçimi masa ekranında, yerleşik eklentilerin panelleri, öneri onay ekranı. README görüntüleri, e2e ve bench seçicileri buna göre güncellenir. **MILESTONE** (kullanıcı bakar)
+2. **Grupla ilk gerçek oturum.** Kullanıcı yapar, yeni arayüzle. **MILESTONE**
+3. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
+4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: üst sınıf bir telefonda (2021) 53 fps ölçüldü; orta sınıf bir telefonda ölçülmedi. Takılırsa harita çizimi WebGL'e taşınır,
