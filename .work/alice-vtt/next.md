@@ -26,6 +26,8 @@
   - 6'nın telefonda 30 fps'i gerçek cihazda ölçülmeli.
 - **`v0.1.0` yayınlandı** (kullanıcı onayı, 2026-12-02): kurulum dosyaları Releases'te. Özel güvenlik bildirimini kullanıcı açtı.
 
+- **Yeni rota maddesi:** kalıcı internet adresi (Tailscale Funnel, Cloudflare adlı tünel; kullanıcı seçti). Geliştirme Mac'te ve gerçek telefonla sürecek; kurulum notları knowledge.md'de.
+
 ## Proposal
 
-Kullanıcı kilometre taşını kendisi dener: 1, 4, 9, 10. Bulduklarını steer ile alıp düzelt. Hepsi tutunca son bağımsız kontrol, `next.md` silinir, iş biter.
+Mac'te ilk iş: kurulumu doğrula (`npm ci`, testler, `npm run bench -- --save`), telefonu bağlayıp kare hızını gerçek cihazda ölç. Sonra kalıcı internet adresi: Tailscale Funnel ve Cloudflare adlı tünel. GM menüden seçer; gerçek hesaplarla denenir. Hesap açma ve alan adı kullanıcının işi; dışa dönük her adım için izin al. Kullanıcı bu arada kilometre taşını dener: 1, 4, 9, 10. Bulduklarını steer ile al. Hepsi tutunca son bağımsız kontrol, `next.md` silinir, iş biter.

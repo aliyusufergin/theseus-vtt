@@ -99,7 +99,11 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 - **Görünürlük kayıt başına:** eklenti bir kaydı yazarken kimin görebileceğini söyler (`'all'` ya da kullanıcı listesi; GM hepsini görür). Şema ve migration bildirimi henüz yok; kalıcı şema değişikliği gereken ilk eklentiyle gelecek.
 - **Ajan bağlantısı:** komut satırı (`npm run ext`), çünkü her kodlama ajanı kabuk komutu çalıştırabiliyor; MCP gerekirse sonra. Ajan şunları kullanır: elle yazılmış `AGENTS.md`, tip tanımları (sürümle birlikte gelen asıl referans), tip kontrolünden geçen örnek eklentiler ve senaryoları, saniyeler içinde koşan sahte masa, ve GM'e öneri olarak gönderme.
 - **Paylaşım:** git, npm ya da dosya ile.
-- **Oyuncuların internetten bağlanması:** Cloudflare Quick Tunnel (`npm start -- --tunnel`); kullanıcı seçti. Adres her açılışta değişir; oyuncular aynı adla eski kimliklerine döner.
+- **Oyuncuların internetten bağlanması:**
+  - Cloudflare Quick Tunnel (`npm start -- --tunnel`): en zahmetsizi, ama adres her açılışta değişir; oyuncular aynı adla eski kimliklerine döner.
+  - Kalıcı adres için iki seçenek daha (kullanıcı seçti): Tailscale Funnel (GM'in ücretsiz Tailscale hesabı) ve Cloudflare adlı tünel (GM'in alan adı).
+  - GM bunlardan birini uygulamanın menüsünden seçer; oyuncular hiçbir şey kurmaz.
+  - Kalıcı adres, telefona kurulan uygulamanın her oturumda çalışmasını da sağlar.
 - **Uygulamalar:** telefonda ana ekrana kurulan web uygulaması (PWA); mağaza gerekmez. Android tam kurulumu yalnız https'te (tünel) yapıyor ve tünel adresi her açılışta değiştiği için kurulan uygulama bir oturum geçerli; kalıcı adres sonraki işte (kolay kurulum). Bilgisayar uygulaması Electron: sunucu zaten Node, içinde aynen çalışır; bilgisayardaki oyuncu linki uygulamaya yapıştırarak katılır, adres değişse de çalışır.
 - **Füzyonlu sürüm** standart sürümün yanında ayrı bir paket olarak saklanır; masa açılırken hangisinin çalışacağı seçilir, geri dönüş bu seçimi değiştirmektir. Ajan aynı test yüzeyini kullanır (senaryolar, `npm test`, ölçüm komutu).
 - **Repo dili:** README İngilizce (herkese açık repo), Türkçesi ayrı dosyada; arayüz Türkçe kalır.
@@ -108,7 +112,8 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 1. **Grupla ilk gerçek oturum.** Kullanıcı yapar; diğer maddeler beklemeden ilerler. **MILESTONE**
 2. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-3. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+3. **Kalıcı internet adresi:** Tailscale Funnel ve Cloudflare adlı tünel, Quick Tunnel'ın yanında. Gerçek hesaplarla ve gerçek telefonla denenir (Mac'te). Gerçek cihazlar gelince telefonda kare hızı (Done means 6) da ölçülür.
+4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: emülasyonda takılma kalmadı ama gerçek cihazda ölçülmeli; takılırsa harita çizimi WebGL'e taşınır,
