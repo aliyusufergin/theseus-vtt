@@ -23,11 +23,15 @@ const homeEnv = (home: string) => ({ XDG_CONFIG_HOME: home, APPDATA: home, ...(p
 /** One app with its own per-user folder. */
 async function launch(home: string): Promise<ElectronApplication> {
   const app = process.env.THESEUS_APP;
-  return electron.launch({
+  const a = await electron.launch({
     ...(app ? { executablePath: resolve(app) } : {}),
     args: [...(app ? [] : ['.']), '--no-sandbox', ...headless],
     env: { ...process.env, ...homeEnv(home) } as Record<string, string>,
   });
+  // The app's own output (the table's log, errors) goes with the test's, for diagnosing a failure.
+  a.process().stdout?.on('data', d => process.stdout.write('[app] ' + d));
+  a.process().stderr?.on('data', d => { if (!/GLib|viz_main|dbus|gpu/i.test(String(d))) process.stderr.write('[app] ' + d); });
+  return a;
 }
 
 // Something else holds port 8080: the app must take another port instead of hanging.
@@ -42,6 +46,10 @@ try {
   gm.on('pageerror', e => { console.error('pageerror', e); process.exitCode = 1; });
   await gm.waitForSelector('#open');
   await gm.click('#open');
+  // Either the table opens, or the start page says why not.
+  await gm.waitForFunction(() => document.querySelector('#conn[data-ok="1"]') || document.querySelector('#open-err')?.textContent, null, { timeout: 30000 });
+  const err = await gm.locator('#open-err').textContent().catch(() => null);
+  assert.ok(!err, 'the table did not open: ' + err);
   await gm.waitForSelector('#conn[data-ok="1"]', { timeout: 20000 });
   assert.match(await gm.locator('#me').innerText(), /GM/);
   const dataDir = join(await gmApp.evaluate(({ app }) => app.getPath('userData')), 'table');
