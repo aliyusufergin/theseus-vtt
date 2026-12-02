@@ -4,7 +4,7 @@ import { networkInterfaces } from 'node:os';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { startServer } from './server.ts';
 
-export interface HostOptions { port: number; dataDir: string; extDir: string; clientDir: string; host?: string; log?: (line: string) => void }
+export interface HostOptions { port: number; dataDir: string; extDir: string; clientDir: string; host?: string; log?: (line: string) => void; test?: boolean }
 
 /** This machine's addresses on the local network (players at the same table use these). */
 export const lanAddresses = () => Object.values(networkInterfaces()).flat()
@@ -12,7 +12,7 @@ export const lanAddresses = () => Object.values(networkInterfaces()).flat()
 
 export async function openTable(o: HostOptions) {
   const log = o.log ?? (() => {});
-  const srv = await startServer({ port: o.port, host: o.host, dataDir: o.dataDir, extDir: o.extDir, clientDir: o.clientDir });
+  const srv = await startServer({ port: o.port, host: o.host, dataDir: o.dataDir, extDir: o.extDir, clientDir: o.clientDir, test: o.test });
   const lan = lanAddresses().map(h => `http://${h}:${srv.port}/`);
   let tunnel: ChildProcess | undefined, tunnelUrl: string | undefined, closing = false;
   // The GM's screen lists the addresses players can actually reach: the tunnel first, then the local network.

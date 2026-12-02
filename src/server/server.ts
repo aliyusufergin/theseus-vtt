@@ -12,12 +12,17 @@ import { Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
 import { Proposals } from './proposals.ts';
 import { exportTable } from './transfer.ts';
+import { BACKGROUND, backgroundRecords, Controlled } from '../core/testing.ts';
 
 const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
 
 /** proposalMs: how long a proposal's scenarios may run on the server (tests shorten it). */
 /** existing: serve this table as it is (the fake table, for looking at extensions' UI) instead of loading one from dataDir. */
-export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table }
+/**
+ * test: a table for checks (the fusion check drives another build of this server through it): dice, clock,
+ * ids and player ids under control, background records, and GM-only /test endpoints. Never for a real game.
+ */
+export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table; test?: boolean }
 
 const HEADERS = {
   'content-security-policy': "object-src 'none'; base-uri 'none'",
@@ -28,14 +33,15 @@ const HEADERS = {
 
 export async function startServer(o: ServerOptions) {
   const assets = new Assets(o.dataDir);
+  const control = o.test ? new Controlled() : undefined;
   let table: Table;
   if (o.existing) table = o.existing;
   else {
     const store = new Store(o.dataDir);
     Proposals.recover(o.dataDir, store); // a rollback cut short by a crash is finished first
-    table = new Table(store, { ...o.table, assets });
+    table = new Table(store, { ...o.table, assets, ...control?.options() });
   }
-  const ids = new Identity(o.dataDir);
+  const ids = new Identity(o.dataDir, { sequential: o.test });
   // Built-in extensions from the folder; ones the GM approved later (data/extensions) replace them by name.
   const extensions = async () => {
     const approved = Proposals.installed(o.dataDir);
@@ -43,6 +49,7 @@ export async function startServer(o: ServerOptions) {
     return [...(await readExtensions(o.extDir)).filter(r => !replaced.has(r.ok ? r.source.manifest.name : r.folder)), ...approved];
   };
   if (!o.existing) for (const r of await extensions()) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  if (control) table.state.exts[BACKGROUND] = backgroundRecords();
   const proposals = new Proposals(o.dataDir, table, extensions, o.proposalMs);
 
   // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).
@@ -165,6 +172,24 @@ export async function startServer(o: ServerOptions) {
       }, e => { res.writeHead(500, HEADERS).end(String(e?.message ?? e)); });
       return;
     }
+    if (control && path.startsWith('/test')) {
+      // Checks only: move the clock, queue dice, read the whole state as the server holds it.
+      if (userOf(req)?.role !== 'gm') { res.writeHead(403).end(); return; }
+      const json = (v: unknown) => res.writeHead(200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(v));
+      if (path === '/test/state' && req.method === 'GET') return json({ exts: Object.fromEntries(Object.entries(table.state.exts).filter(([e]) => e !== BACKGROUND)), statuses: [...table.statuses(), ...table.notices()] });
+      if (path === '/test' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => {
+          let m: any; try { m = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { res.writeHead(400).end(); return; }
+          if (Array.isArray(m.dice)) control.dice(...m.dice.map(Number));
+          if (typeof m.wait === 'number') control.wait(m.wait);
+          json({ ok: true });
+        });
+        return;
+      }
+      res.writeHead(404).end(); return;
+    }
     const asset = /^\/asset\/([0-9a-f]{64})$/.exec(path);
     if (asset && req.method === 'GET') {
       const user = userOf(req);
@@ -222,6 +247,8 @@ export async function startServer(o: ServerOptions) {
         if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });
         return;
       }
+      // Everything sent to this connection before now has been sent: a check waits on it after a command.
+      if (m.t === 'sync') return send(ws, { t: 'sync', n: m.n });
       if (m.t === 'proposal' && user.role === 'gm') {
         const id = String(m.id);
         if (m.action === 'reject') return proposals.reject(id);
@@ -237,7 +264,7 @@ export async function startServer(o: ServerOptions) {
       if (m.t === 'cmd') {
         const now = Date.now();
         bucket = Math.min(20, bucket + (now - last) / 100); last = now;
-        if (bucket < 1) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok hızlı, biraz bekle' });
+        if (bucket < 1 && !control) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok hızlı, biraz bekle' }); // a check sends as fast as it can
         bucket--;
         // One client cannot flood the shared queue: at most 20 of its commands wait at a time.
         if (inFlight >= 20) return send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'çok fazla komut, biraz bekle' });

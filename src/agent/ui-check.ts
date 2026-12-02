@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser } from 'playwright';
 import { startServer } from '../server/server.ts';
 import { key } from '../server/identity.ts';
-import type { FakeTable } from './fake.ts';
+import type { MemoryTable } from './fake.ts';
 import type { UiLook } from './scenarios.ts';
 
 const CLIENT = fileURLToPath(new URL('../client', import.meta.url)); // dist/client, next to dist/agent
@@ -37,7 +37,7 @@ export class UiCheck {
   }
 
   /** The table as the GM and every player of the scenario see it (a player "Oyuncu" if it had none). */
-  async look(t: FakeTable, ext: string, name: string): Promise<UiLook[]> {
+  async look(t: MemoryTable, ext: string, name: string): Promise<UiLook[]> {
     if (!Object.keys(t.names()).length) t.player('Oyuncu');
     const players = Object.entries(t.names()).map(([id, name]) => ({ id, name, token: key() }));
     const gmKey = key();

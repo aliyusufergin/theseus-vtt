@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readdirSync, existsSync, statSync } from 'node
 import sharp from 'sharp';
 
 const node = { bundle: true, platform: 'node', format: 'esm', target: 'node22', packages: 'external', logLevel: 'warning', sourcemap: 'inline' };
-await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts', 'server/import': 'src/server/import.ts', 'agent/cli': 'src/agent/cli.ts', 'agent/worker': 'src/agent/worker.ts' }, outdir: 'dist' });
+await build({ ...node, entryPoints: { 'server/main': 'src/server/main.ts', 'server/import': 'src/server/import.ts', 'agent/cli': 'src/agent/cli.ts', 'agent/fusion': 'src/agent/fusion.ts', 'agent/worker': 'src/agent/worker.ts' }, outdir: 'dist' });
 // The desktop app (Electron main process); electron itself is provided by the app at run time.
 await build({ ...node, entryPoints: { 'desktop/main': 'src/desktop/main.ts' }, outdir: 'dist', external: ['electron'] });
 mkdirSync('dist/desktop', { recursive: true });

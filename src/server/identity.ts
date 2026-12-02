@@ -15,7 +15,8 @@ export class Identity {
   private path: string;
   readonly gm: User = { id: 'gm', name: 'GM', role: 'gm' };
 
-  constructor(dir: string) {
+  /** sequential: player ids p-1, p-2, … as on the fake table (a server started for checks). */
+  constructor(dir: string, private opts: { sequential?: boolean } = {}) {
     this.path = join(dir, 'table.json');
     this.meta = existsSync(this.path) ? JSON.parse(readFileSync(this.path, 'utf8')) : { gmKey: key(), joinKey: key(), players: [] };
     this.save();
@@ -48,7 +49,7 @@ export class Identity {
       return { user: { id: same.id, name: same.name, role: 'player' }, token: same.token };
     }
     if (this.meta.players.length >= 50) return { error: 'Masa dolu' };
-    const p = { id: 'p-' + randomUUID().slice(0, 8), name: clean, token: key() };
+    const p = { id: this.opts.sequential ? `p-${this.meta.players.length + 1}` : 'p-' + randomUUID().slice(0, 8), name: clean, token: key() };
     this.meta.players.push(p); this.save();
     return { user: { id: p.id, name: p.name, role: 'player' }, token: p.token };
   }

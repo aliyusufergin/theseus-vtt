@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
-import { FakeTable, type Scenario } from './fake.ts';
+import { MemoryTable, type FakeTable, type Scenario } from './fake.ts';
 import { API, type ExtensionSource, type Visibility } from '../core/types.ts';
 import { manifestProblem } from '../core/validate.ts';
 
@@ -56,17 +56,29 @@ export function newExtensionProblems(tested: ExtensionSource[], all: ExtensionSo
   });
 }
 
+/** A table a scenario runs on: in memory (MemoryTable), or another build over the network (RemoteTable). */
+export interface CheckTable extends FakeTable {
+  readonly problems: string[];
+  state(): Record<string, any> | Promise<Record<string, any>>;
+  finish(): Promise<void>;
+  close(): void | Promise<void>;
+}
+
 /**
  * Each scenario runs on its own fake table with all of `sources` installed. `after` sees the table
  * the scenario left behind, before it is thrown away (the command line looks at the UI there).
+ * `create` makes the tables; by default in memory.
  */
-export async function runScenarios(sources: ExtensionSource[], scenarios: { ext: string; list: Scenario[] }[],
-  after?: (t: FakeTable, r: ScenarioResult, i: number) => Promise<void>): Promise<ScenarioResult[]> {
+export async function runScenarios<T extends CheckTable = MemoryTable>(sources: ExtensionSource[], scenarios: { ext: string; list: Scenario[] }[],
+  after?: (t: T, r: ScenarioResult, i: number) => Promise<void>,
+  create: (sources: ExtensionSource[]) => Promise<T> = MemoryTable.create as any): Promise<ScenarioResult[]> {
   const out: ScenarioResult[] = [];
   for (const { ext, list } of scenarios) {
     for (const [i, s] of list.entries()) {
-      const t = await FakeTable.create(sources);
-      const before = structuredClone(t.table.state.exts);
+      let t: T;
+      try { t = await create(sources); }
+      catch (e) { out.push({ ext, name: s.name, ok: false, error: 'masa açılamadı: ' + (e instanceof Error ? e.message : String(e)), changes: [], users: {}, ms: 0 }); continue; }
+      const before = await t.state();
       const started = performance.now();
       let error: string | undefined;
       let timer: NodeJS.Timeout | undefined;
@@ -75,14 +87,14 @@ export async function runScenarios(sources: ExtensionSource[], scenarios: { ext:
           Promise.resolve().then(() => s.run(t)),
           new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`${TIMEOUT_MS / 1000} saniyede bitmedi`)), TIMEOUT_MS); }),
         ]);
-        t.table.projection({ id: 'p-0', name: '', role: 'player' }); // a player's whole view: is any visibility rule slow?
+        await t.finish(); // a player's whole view: is any visibility rule slow?
         if (t.problems.length) error = 'eklenti sorunu: ' + t.problems.join('; ');
       } catch (e) {
         error = (e instanceof Error ? e.message : String(e)) + (t.problems.length ? ` (eklenti sorunu: ${t.problems.join('; ')})` : '');
       } finally { clearTimeout(timer); }
-      const r: ScenarioResult = { ext, name: s.name, ok: !error, ...(error ? { error } : {}), changes: diff(before, t.table.state.exts), users: t.names(), ms: Math.round(performance.now() - started) };
+      const r: ScenarioResult = { ext, name: s.name, ok: !error, ...(error ? { error } : {}), changes: diff(before, await t.state()), users: t.names(), ms: Math.round(performance.now() - started) };
       out.push(r);
-      try { await after?.(t, r, i); } finally { t.close(); }
+      try { await after?.(t, r, i); } finally { await t.close(); }
     }
   }
   return out;

@@ -1,10 +1,15 @@
 // End to end in real browsers: GM + two players (one on an emulated phone), hidden roll,
 // reload, server restart with automatic reconnect, and a throwing extension installed live.
 // Run: npm run test:e2e   (needs Playwright's Chromium; see .work/knowledge.md → Ortam)
+//      THESEUS_BUILD=<folder> runs the same steps against another build of the server (a fused one: its
+//      dist/server/main.js and extensions/, as a separate process), then checks the standard build opens
+//      the table that build left behind exactly as it was.
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync as mkdtemp, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync as mkdtemp, readFileSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { WebSocket } from 'ws';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { chromium, devices, type Page, type BrowserContext } from 'playwright';
 import { startServer } from '../src/server/server.ts';
 
@@ -16,15 +21,43 @@ process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, f
 process.env.THESEUS_TMP = mkdtempSync(join(tmpdir(), 'theseus-e2e-tmp-'));
 const dataDir = mkdtempSync(join(tmpdir(), 'theseus-e2e-'));
 const opts = { port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' };
-let srv = await startServer(opts);
-const port = srv.port;
-const base = `http://127.0.0.1:${port}/`;
-const step = (s: string) => console.log('✔ ' + s);
+const BUILD = process.env.THESEUS_BUILD ? resolve(process.env.THESEUS_BUILD) : undefined;
+interface Served { port: number; ids: { gmKey: string; joinKey: string }; close(): Promise<void> }
+
+/** The table: this build in this process, or THESEUS_BUILD's server as its own process (seen only from outside). */
+async function serve(port: number): Promise<Served> {
+  if (!BUILD) return startServer({ ...opts, port });
+  const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions')], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const exited = new Promise(r => proc.once('exit', r));
+  const file = join(dataDir, 'server.json');
+  await until(() => existsSync(file), 'the build started', 20000);
+  const keys = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
+  return { port: JSON.parse(readFileSync(file, 'utf8')).port, ids: { gmKey: keys.gmKey, joinKey: keys.joinKey }, close: async () => { proc.kill('SIGTERM'); await exited; } };
+}
+
+/** A command as the GM, over the network as a browser sends it. */
+async function gmCommand(ext: string, name: string, args: unknown) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  await new Promise(r => ws.once('open', r));
+  ws.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const ack = new Promise<any>(res => ws.on('message', raw => {
+    const m = JSON.parse(String(raw));
+    if (m.t === 'welcome') ws.send(JSON.stringify({ t: 'cmd', cid: 1, ext, name, args }));
+    if (m.t === 'ack') res(m);
+  }));
+  const m = await ack; ws.close();
+  return m.ok ? { ok: true } : { ok: false, error: m.error };
+}
+
 const until = async (f: () => Promise<boolean> | boolean, what: string, ms = 5000) => {
   const end = Date.now() + ms;
   while (Date.now() < end) { if (await f()) return; await new Promise(r => setTimeout(r, 50)); }
   throw new Error('timed out waiting for: ' + what);
 };
+let srv: Served = await serve(0);
+const port = srv.port;
+const base = `http://127.0.0.1:${port}/`;
+const step = (s: string) => console.log('✔ ' + s);
 
 const browser = await chromium.launch();
 const gmCtx = await browser.newContext();
@@ -110,7 +143,7 @@ await away.goto(base);
 assert.match(await away.locator('h1').innerText(), /Masaya ulaşılamıyor/);
 await away.close();
 step('Masa kapalıyken uygulamayı açan oyuncu ne olduğunu anlatan bir sayfa gördü');
-srv = await startServer({ ...opts, port });
+srv = await serve(port);
 for (const p of [gm, ayse, bora]) await p.waitForSelector('#conn[data-ok="1"]', { timeout: 10000 });
 for (const p of [gm, ayse, bora]) assert.ok((await text(p)).includes('Bora: 3d6+2'));
 assert.ok((await text(gm)).includes('SECRET-MARKER'));
@@ -294,8 +327,7 @@ assert.ok(!boraFrames.some(f => f.includes('proposal')), 'nor receive them');
 await proposal.locator('button', { hasText: 'Kur' }).click();
 await until(() => bora.locator('[data-ext="initiative"]').count().then(n => n === 1), 'approved extension reaches Bora');
 await until(() => gm.locator('.proposal').count().then(n => n === 0), 'proposal gone after approval');
-const gmUser = { id: 'gm', name: 'GM', role: 'gm' as const };
-assert.deepEqual(await srv.table.command(gmUser, 'initiative', 'add', { name: 'Goblin', init: 12, monster: true, hp: 4321 }), { ok: true });
+assert.deepEqual(await gmCommand('initiative', 'add', { name: 'Goblin', init: 12, monster: true, hp: 4321 }), { ok: true });
 await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
 assert.ok(!boraFrames.some(f => f.includes('4321')), 'monster hp never reaches Bora');
 // A second proposal, rejected: nothing changes.
@@ -363,7 +395,16 @@ assert.ok(!broke.ok && /arayüz hatası/.test(broke.error!) && broke.ui!.length 
 assert.ok(marker.ok && marker.ui!.every(l => !l.panel && l.drew && existsSync(l.shot)), 'a map-only UI is seen drawing, with a screenshot');
 step('Ajanın arayüz sınaması: hata fırlatan arayüz senaryoyu düşürdü; sadece haritaya çizen arayüzün çizdiği görüldü, ekran görüntüsü alındı');
 
-await browser.close();
 await srv.close();
+if (BUILD) {
+  // Back to the standard build: it opens the table the other build left behind, exactly as it was.
+  const std = await startServer({ ...opts, port });
+  for (const p of [gm, fresh]) await p.waitForSelector('#conn[data-ok="1"]', { timeout: 10000 });
+  await until(async () => JSON.stringify(await gm.evaluate(() => (window as any).theseus.state)) === JSON.stringify(gmView), 'GM sees the same table on the standard build', 10000);
+  assert.deepEqual(await fresh.evaluate(() => (window as any).theseus.state), boraView, 'Bora sees the same table on the standard build');
+  await std.close();
+  step('Standart sürüme dönüldü: masa, öteki sürümün bıraktığı haliyle açıldı; GM ve Bora aynı şeyi görüyor');
+}
+await browser.close();
 if (process.exitCode) throw new Error('page errors (see above)');
 console.log('\nUçtan uca deneme geçti.');

@@ -37,7 +37,8 @@
     "bench": "node scripts/build.mjs && node dist/test-e2e/bench.js",
     "desktop": "node scripts/build.mjs && electron .",
     "desktop:package": "node scripts/build.mjs && electron-builder --publish never",
-    "test:desktop": "node scripts/build.mjs && node dist/test-e2e/desktop.js"
+    "test:desktop": "node scripts/build.mjs && node dist/test-e2e/desktop.js",
+    "fuse": "node scripts/build.mjs && node dist/agent/fusion.js"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

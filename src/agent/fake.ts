@@ -9,6 +9,7 @@ import { Table, type CommandResult } from '../core/table.ts';
 import { MemoryStore } from '../core/store.ts';
 import { Assets } from '../core/assets.ts';
 import type { ExtensionSource, User, Visibility } from '../core/types.ts';
+import { BACKGROUND, backgroundRecords, Controlled } from '../core/testing.ts';
 
 /**
  * One check, written by whoever writes the extension. `name` is a single sentence in the GM's
@@ -16,19 +17,36 @@ import type { ExtensionSource, User, Visibility } from '../core/types.ts';
  * `run` throws (or an assertion fails) when the scenario does not hold.
  */
 export interface Scenario { name: string; run(t: FakeTable): unknown }
+export { BACKGROUND };
 
-/** Where the fake table's background records live; not an extension. */
-export const BACKGROUND = 'arka plan'; // not a valid extension name, so it cannot collide
+/**
+ * What a scenario can do with its table. The fake table implements it in memory; the fusion check
+ * implements it over the network against another build of the server (src/agent/remote.ts).
+ */
+export interface FakeTable {
+  readonly gm: User;
+  player(name: string): User;
+  names(): Record<string, string>;
+  cmd(user: User, ext: string, name: string, args?: unknown): Promise<CommandResult>;
+  ok(user: User, ext: string, name: string, args?: unknown): Promise<void>;
+  fails(user: User, ext: string, name: string, args?: unknown): Promise<string>;
+  view(user: User): Record<string, Record<string, Record<string, any>>>;
+  sees(user: User, ext: string, coll: string, id: string): boolean;
+  get(ext: string, coll: string, id: string): any;
+  list(ext: string, coll: string): { id: string; data: any; visibleTo: Visibility }[];
+  dice(...results: number[]): void;
+  wait(ms: number): void;
+  upload(image: Buffer): string;
+  image(width: number, height: number, color?: string): Promise<string>;
+}
 
-export class FakeTable {
+/** The fake table in memory: a real Table, extensions installed, nothing on disk but images. */
+export class MemoryTable implements FakeTable {
   readonly gm: User = { id: 'gm', name: 'GM', role: 'gm' };
   /** Problems extensions reported while the scenario ran (a throw, a failed load). Any of them fails the scenario. */
   readonly problems: string[] = [];
   private players = new Map<string, User>();
-  private rolls: number[] = [];
-  private seed = 1;
-  private clock = Date.UTC(2026, 0, 1);
-  private ids = 0;
+  private control = new Controlled();
   // THESEUS_TMP: a folder the caller removes afterwards (the server, for a worker it may have to kill).
   readonly dir = mkdtempSync(join(process.env.THESEUS_TMP ?? tmpdir(), 'theseus-fake-'));
   private assets = new Assets(this.dir);
@@ -36,30 +54,22 @@ export class FakeTable {
   private static made = 0;
 
   private constructor() {
-    this.table = new Table(new MemoryStore(), {
-      assets: this.assets,
-      random: sides => this.rolls.length ? this.rolls.shift()! : 1 + Math.floor(this.next() * Math.floor(sides)),
-      now: () => this.clock,
-      newId: () => `id-${++this.ids}`,
-      slowAfter: 1, // an agent's quiet machine: once is enough
-    });
+    this.table = new Table(new MemoryStore(), { assets: this.assets, ...this.control.options() });
     this.table.onStatus = s => { if (s.status !== 'running') this.problems.push(`${s.name}: ${s.reason}`); };
   }
 
   /** A fake table with these extensions installed, in this order. */
-  static async create(sources: ExtensionSource[]): Promise<FakeTable> {
-    const t = new FakeTable();
+  static async create(sources: ExtensionSource[]): Promise<MemoryTable> {
+    const t = new MemoryTable();
     // A unique module URL per fake table: module-level variables in an extension are not shared
     // between scenarios (or with anything else that loaded the same code).
-    const n = ++FakeTable.made;
+    const n = ++MemoryTable.made;
     const report = t.table.onStatus;
     t.table.onStatus = undefined; // while installing, an extension may briefly lack one installed after it
     for (const s of sources) await t.table.install(s.rules === undefined ? s : { ...s, rules: `${s.rules}\n//# fake-${n}` });
     t.table.onStatus = report;
-    // A table in use holds a few hundred records: rolls, messages, things on the map. Every scenario
-    // runs among them, so a visibility rule that is slow per record shows up (as a "slow" problem).
-    t.table.state.exts[BACKGROUND] = { kayit: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, {
-      visibleTo: 'all' as const, data: i % 2 ? { x: (i * 37) % 4000, y: (i * 91) % 4000, w: 50, h: 50, not: 'arka plan' } : { not: 'arka plan', n: i } }])) };
+    // Every scenario runs among a table's worth of records, so a slow visibility rule shows up (as a "slow" problem).
+    t.table.state.exts[BACKGROUND] = backgroundRecords();
     // A missing dependency is checked for the extensions being tried (newExtensionProblems), not for every one installed.
     for (const s of t.table.statuses()) if (s.status === 'stopped') t.problems.push(`${s.name}: ${s.reason}`);
     return t;
@@ -112,10 +122,10 @@ export class FakeTable {
   }
 
   /** The next ctx.random() calls return these, in order (then seeded random again). */
-  dice(...results: number[]): void { this.rolls.push(...results); }
+  dice(...results: number[]): void { this.control.dice(...results); }
 
   /** Move the clock ctx.now() reads forward. */
-  wait(ms: number): void { this.clock += ms; }
+  wait(ms: number): void { this.control.wait(ms); }
 
   /** Store an image (PNG, JPEG, WebP or GIF) as the GM would upload it; returns its hash. */
   upload(image: Buffer): string {
@@ -129,12 +139,11 @@ export class FakeTable {
     return this.upload(await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer());
   }
 
-  close(): void { rmSync(this.dir, { recursive: true, force: true }); }
+  /** The whole state as the server holds it, for the report of what changed. */
+  state() { return structuredClone(this.table.state.exts); }
 
-  private next() { // mulberry32
-    let x = (this.seed = (this.seed + 0x6d2b79f5) | 0);
-    x = Math.imul(x ^ (x >>> 15), x | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  }
+  /** A player's whole view, once, so a slow visibility rule is reported. */
+  async finish() { this.table.projection({ id: 'p-0', name: '', role: 'player' }); }
+
+  close(): void { rmSync(this.dir, { recursive: true, force: true }); }
 }

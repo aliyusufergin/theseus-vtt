@@ -1,5 +1,6 @@
 // Start a table: node dist/server/main.js [--port 8080] [--data ./data] [--extensions ./extensions] [--tunnel]
 // --tunnel: also open a Cloudflare Quick Tunnel (needs `cloudflared` installed) and print internet links.
+// --test: a table for checks only (dice, clock and ids under control; see ServerOptions.test).
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openTable } from './host.ts';
@@ -9,12 +10,14 @@ const { values } = parseArgs({ options: {
   data: { type: 'string', default: './data' },
   extensions: { type: 'string', default: './extensions' },
   tunnel: { type: 'boolean', default: false },
+  test: { type: 'boolean', default: false },
 } });
+if (values.test && values.tunnel) { console.error('--test bir deneme masasıdır; internete açılmaz.'); process.exit(1); }
 
 const host = await openTable({
   port: Number(values.port), dataDir: values.data!, extDir: values.extensions!,
   clientDir: fileURLToPath(new URL('../client/', import.meta.url)),
-  log: line => console.log('\n' + line),
+  log: line => console.log('\n' + line), test: values.test, ...(values.test ? { host: '127.0.0.1' } : {}),
 }).catch(e => {
   if (e?.code !== 'EADDRINUSE') throw e;
   console.error(`Port ${values.port} kullanımda (masa zaten açık olabilir). Başka bir portla aç: npm start -- --port ${Number(values.port) + 1}`);
