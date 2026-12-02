@@ -295,6 +295,8 @@ export async function startServer(o: ServerOptions) {
         const id = String(m.id);
         if (m.action === 'reject') return proposals.reject(id);
         if (m.action === 'loss') return send(ws, { t: 'loss', ...(proposals.loss(id) ?? { id, error: 'Bu kurulum artık geri alınamaz' }) });
+        // On a fused build, installs and rollbacks would change what it was checked with (and its bundled copies would not follow).
+        if (o.fused && (m.action === 'rollback' || m.action === 'approve')) return send(ws, { t: 'proposal-result', id, ok: false, error: 'Masa hızlandırılmış sürümle çalışıyor: eklenti kurmak ya da geri almak için önce standart sürüme dön' });
         if (m.action === 'rollback') {
           proposals.rollback(id, typeof m.seen === 'number' ? m.seen : undefined)
             .then(r => !r.ok && r.loss ? send(ws, { t: 'loss', ...r.loss, note: r.error }) : send(ws, { t: 'proposal-result', id, ...r }), e => send(ws, { t: 'proposal-result', id, ok: false, error: String(e?.message ?? e) }));

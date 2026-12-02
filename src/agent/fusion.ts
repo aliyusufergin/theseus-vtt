@@ -153,7 +153,7 @@ for (const r of rows) console.log(`  ${r.label}: ${r.standard} → ${r.fused} ${
 if (JSON.stringify(read()) !== JSON.stringify(files)) { console.error('\nSürüm denetim sırasında değişti; öneri gönderilmedi. Yeniden çalıştır: npm run fuse -- propose ' + folder); process.exit(1); }
 const res = await fetch(`http://127.0.0.1:${table.port}/fusion`, {
   method: 'POST', headers: { authorization: 'Bearer ' + table.gmKey, 'content-type': 'application/json' },
-  body: JSON.stringify({ files, meta: { exts: c.exts.map(s => ({ name: s.manifest.name, version: s.manifest.version })), check: { scenarios: c.results.length, failed: 0, e2e: true }, bench: rows, standard: Fusions.standardId(resolve('dist/server/main.js')) } }),
+  body: JSON.stringify({ files, meta: { exts: Fusions.installedNow(values.extensions!, dataDir).map(s => ({ name: s.split(' ')[0], version: s.split(' ')[1] })), check: { scenarios: c.results.length, failed: 0, e2e: true }, bench: rows, standard: Fusions.standardId(resolve('dist/server/main.js')) } }),
 }).catch(() => undefined);
 const body = res ? await res.json().catch(() => ({ error: 'HTTP ' + res.status })) : { error: 'masaya ulaşılamadı' };
 if (body.error) { console.error('\nMasa öneriyi kabul etmedi: ' + body.error); process.exit(1); }

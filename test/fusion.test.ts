@@ -125,6 +125,12 @@ test('the table runs on the build the GM chose, goes back to standard from the G
     v = await until(() => gmView(data), x => x.fused === id);
     // While on it, the table refuses another proposal.
     assert.match((await propose(data, copy())).error ?? '', /standart sürüme dönmeli/);
+    // and installing or rolling back extensions, which would change what the build was checked with.
+    for (const action of ['approve', 'rollback']) {
+      const got = new Promise<any>(r => v.ws.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === 'proposal-result') r(m); }));
+      v.ws.send(JSON.stringify({ t: 'proposal', action, id: 'x' }));
+      assert.match((await got).error, /önce standart sürüme dön/);
+    }
     v.ws.send(JSON.stringify({ t: 'fusion', action: 'standard' }));
     v = await until(() => gmView(data), x => x.fused === null);
     assert.ok(!existsSync(join(data, 'build.json')) || JSON.parse(readFileSync(join(data, 'build.json'), 'utf8')).active === null);
@@ -151,7 +157,7 @@ test('the table runs on the build the GM chose, goes back to standard from the G
     const hungPort = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')).port;
     await new Promise(r => setTimeout(r, 1500));
     const t0 = Date.now(), gone = new Promise(r => table.once('exit', r)); table.kill('SIGTERM'); await gone;
-    assert.ok(Date.now() - t0 < 9000, 'closed in ' + (Date.now() - t0) + ' ms');
+    assert.ok(Date.now() - t0 < 14000, 'closed in ' + (Date.now() - t0) + ' ms');
     await assert.rejects(fetch(`http://127.0.0.1:${hungPort}/`, { signal: AbortSignal.timeout(1000) }), 'the hung build is gone');
 
     // Theseus was updated since the GM chose a build: the table opens on the standard build and says why.

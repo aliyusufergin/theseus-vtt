@@ -28,6 +28,7 @@ export async function openTable(o: HostOptions) {
   const log = o.log ?? (() => {});
   if (o.standard && Fusions.selected(o.dataDir)) { Fusions.select(o.dataDir, undefined); log('Standart sürümle açılıyor (hızlandırılmış sürüm seçimi kaldırıldı).'); }
   let port = o.port, srv: Server | undefined, child: ChildProcess | undefined, fused: string | undefined, closing = false;
+  let down: string | undefined; // why the table is closed, when going back to the standard build failed
   let tunnel: ChildProcess | undefined, tunnelUrl: string | undefined, lan: string[] = [];
   const keys = () => JSON.parse(readFileSync(join(o.dataDir, 'table.json'), 'utf8')) as { gmKey: string; joinKey: string };
   // The GM's screen lists the addresses players can actually reach: the tunnel first, then the local network.
@@ -96,12 +97,16 @@ export async function openTable(o: HostOptions) {
 
   /** The standard build again after a fused one; if its port was taken meanwhile, on another one. */
   async function back() {
+    down = undefined;
     try { await standard(); }
     catch (e) {
-      if ((e as NodeJS.ErrnoException)?.code !== 'EADDRINUSE') { log('Standart sürüm açılamadı: ' + String((e as Error)?.message ?? e)); return; }
-      port = 0;
-      try { await standard(); log(`Eski port doluydu; masa artık port ${host.port}'ta. Linkler değişti.`); }
-      catch (e2) { log('Standart sürüm açılamadı: ' + String((e2 as Error)?.message ?? e2)); }
+      if ((e as NodeJS.ErrnoException)?.code === 'EADDRINUSE') {
+        port = 0;
+        try { await standard(); log(`Eski port doluydu; masa artık port ${host.port}'ta. Linkler değişti.`); return; } catch (e2) { e = e2; }
+      }
+      down = String((e as Error)?.message ?? e);
+      log('Standart sürüm açılamadı: ' + down);
+      host.onChange?.();
     }
   }
 
@@ -118,7 +123,7 @@ export async function openTable(o: HostOptions) {
       p.once('exit', () => res());
       if (p.connected) p.send({ t: 'close' }); else p.kill();
       // A build that hangs ignores both: the way back must not depend on it.
-      setTimeout(() => p.kill('SIGKILL'), 5000).unref();
+      setTimeout(() => p.kill('SIGKILL'), 10000).unref(); // longer than its own close, which finishes what is queued (up to 5 s)
     });
   }
 
@@ -131,6 +136,9 @@ export async function openTable(o: HostOptions) {
     /** The fused build the table runs on, if any. */
     get fused() { return fused; },
     get lan() { return lan; },
+    /** Set when the table is closed because the standard build could not be opened again; retry() tries again. */
+    get down() { return down; },
+    retry: () => back(),
     get tunnelUrl() { return tunnelUrl; },
     get tunnelOn() { return !!tunnel; },
     /** Called when the tunnel's address appears or goes away, or the table changes build. */

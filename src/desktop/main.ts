@@ -67,7 +67,12 @@ ipcMain.handle('info', e => (fromStart(e) ? { dataDir, running: !!host } : {}));
 /** The menu: the table's links and tunnel while one runs on this computer. */
 function menu() {
   const h = host;
-  const tableMenu: MenuItemConstructorOptions[] = h ? [
+  const tableMenu: MenuItemConstructorOptions[] = h?.down ? [
+    { label: 'Masa kapalı: standart sürüm açılamadı', enabled: false },
+    { label: 'Ayrıntı: ' + h.down.slice(0, 120), enabled: false },
+    { label: 'Yeniden dene', click: () => { void h.retry().then(() => { if (!h.down) win?.loadURL(`http://127.0.0.1:${h.port}/#gm=${h.gmKey}`); }); } },
+    { label: 'Oyun verisinin klasörünü aç', click: () => shell.openPath(dataDir) },
+  ] : h ? [
     { label: 'Masayı göster (GM)', click: () => win?.loadURL(`http://127.0.0.1:${h.port}/#gm=${h.gmKey}`) },
     // Always works, whatever the fused build does: this app's own code stops it and opens the standard build.
     ...(h.fused ? [{ label: 'Standart sürüme dön (hızlandırılmış sürümü kapat)', click: () => { void h.toStandard(); } }] : []),
