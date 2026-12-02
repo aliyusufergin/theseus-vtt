@@ -4,6 +4,7 @@
 //   npm run bench                 measure and compare; exits 1 if something got clearly slower
 //   npm run bench -- --save       measure and save as the new baseline
 //   npm run bench -- --no-browser skip the frame-rate part (needs Playwright's Chromium)
+//   npm run bench -- --android   frame times on a real Android phone (adb: USB or wireless debugging); nothing is saved
 //   npm run bench -- --build <dir> compare a fused build with this one, side by side (network and browser part;
 //                                 nothing is saved). --json prints the comparison as JSON.
 //
@@ -50,8 +51,11 @@ const say = (s: string) => process.stderr.write(s + '\n');
 // Each run writes a few hundred MB of map tiles; never leave them behind.
 const temps: string[] = [];
 const temp = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); temps.push(d); return d; };
-process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+// Servers it started die with it, whatever stops it.
+const children = new Set<import('node:child_process').ChildProcess>();
+process.on('exit', () => { for (const c of children) c.kill('SIGKILL'); for (const d of temps) rmSync(d, { recursive: true, force: true }); });
 process.on('SIGINT', () => process.exit(130)); // Ctrl-C too
+process.on('SIGTERM', () => process.exit(143));
 
 async function mapImage(seed: number, size = 8000) {
   const n = 800, noise = Buffer.alloc(n * n * 3);
@@ -120,7 +124,8 @@ interface Proc { port: number; gmKey: string; joinKey: string; close(): Promise<
 async function launch(serverJs: string, extDir: string, dataDir: string): Promise<Proc> {
   rmSync(join(dataDir, 'server.json'), { force: true });
   const p = spawn(process.execPath, [serverJs, '--test', '--port', '0', '--data', dataDir, '--extensions', extDir], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const exited = new Promise(r => p.once('exit', r));
+  children.add(p);
+  const exited = new Promise(r => p.once('exit', r)).then(() => children.delete(p));
   while (!existsSync(join(dataDir, 'server.json'))) {
     if (p.exitCode !== null) throw new Error('sunucu açılmadı: ' + serverJs);
     await new Promise(r => setTimeout(r, 10));
@@ -207,6 +212,7 @@ async function served(serverJs: string, extDir: string) {
     out.open = median(opens);
     const base2 = `http://127.0.0.1:${srv.port}/`;
 
+    if (args.includes('--android')) { await onAndroid(srv.port, boraToken); return; }
     if (args.includes('--no-browser')) return;
     say('tarayıcı ölçülüyor…');
     let chromium, devices;
@@ -258,6 +264,81 @@ async function served(serverJs: string, extDir: string) {
   } finally { await srv.close(); }
 }
 
+// ---- A real Android phone (Done means 6): the phone's browser (Chrome, Brave, Samsung Internet… any
+// Chromium) joins as Bora and drags its token by touch. It needs only adb (USB or wireless debugging):
+// the phone reaches the table through `adb reverse`, and the browser's DevTools socket comes back
+// through `adb forward`. Frames keep the display's clock, so the number is what the player sees: 33 ms is 30 fps.
+const BROWSERS = ['com.android.chrome', 'com.chrome.beta', 'com.brave.browser', 'com.sec.android.app.sbrowser', 'com.microsoft.emmx', 'com.opera.browser', 'com.vivaldi.browser'];
+async function onAndroid(port: number, token: string) {
+  say('telefon ölçülüyor…');
+  const { execFileSync } = await import('node:child_process');
+  const sdk = join(process.env.ANDROID_HOME ?? join(process.env.HOME ?? '', 'Library/Android/sdk'), 'platform-tools', 'adb');
+  const adbPath = existsSync(sdk) ? sdk : 'adb';
+  const serial = String(execFileSync(adbPath, ['devices'])).split('\n').map(l => l.split('\t')).find(([, s]) => s?.trim() === 'device')?.[0];
+  if (!serial) throw new Error('bağlı Android cihaz yok (adb devices boş)');
+  const adb = (...a: string[]) => String(execFileSync(adbPath, ['-s', serial, ...a]));
+  // The browser draws no frames with the screen off or locked; it would wait forever.
+  const power = adb('shell', 'dumpsys power; dumpsys window');
+  if (!/mWakefulness=Awake/.test(power) || /mDreamingLockscreen=true|isKeyguardShowing=true|mShowingLockscreen=true/.test(power)) throw new Error('telefonun ekranı açık ve kilidi açık olmalı');
+  const installed = adb('shell', 'pm list packages');
+  const pkg = BROWSERS.find(p => installed.includes('package:' + p + '\n') || installed.endsWith('package:' + p));
+  if (!pkg) throw new Error('telefonda Chromium tabanlı bir tarayıcı yok (Chrome, Brave, Samsung Internet…)');
+  const model = adb('shell', 'getprop ro.product.model').trim();
+  adb('reverse', `tcp:${port}`, `tcp:${port}`);
+  const url = `http://127.0.0.1:${port}/`;
+  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', url, pkg);
+  let devtools = 0;
+  const { chromium } = await import('playwright');
+  try {
+    // The socket appears once the browser runs.
+    for (let i = 0; i < 50 && !/@chrome_devtools_remote\b/.test(adb('shell', 'cat /proc/net/unix')); i++) await new Promise(r => setTimeout(r, 200));
+    devtools = Number(adb('forward', 'tcp:0', 'localabstract:chrome_devtools_remote').trim());
+    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${devtools}`);
+    let page: import('playwright').Page | undefined;
+    for (let i = 0; i < 50 && !page; i++) { page = browser.contexts().flatMap(c => c.pages()).find(p => p.url().startsWith(url)); if (!page) await new Promise(r => setTimeout(r, 200)); }
+    if (!page) throw new Error('tarayıcıda masanın sayfası bulunamadı');
+    await page.evaluate(t => localStorage.setItem('theseus:token', t), token);
+    const ready = async () => { await page!.reload(); await page!.waitForSelector('#conn[data-ok="1"]'); await page!.waitForTimeout(4000); }; // tiles load
+    await ready();
+    const cdp = await page.context().newCDPSession(page);
+    const runs: number[][] = [];
+    for (let run = 0; run < 3; run++) {
+      const bora = () => page!.evaluate(async () => {
+        const m = await (window as any).theseus.use('map');
+        const [, t] = Object.entries((window as any).theseus.state.tokens.tokens).find(([, t]: any) => t.name === 'Bora') as any;
+        return { ...m.toScreen(t.x, t.y), mx: t.x as number };
+      });
+      const from = await bora();
+      await page.evaluate(() => {
+        const w = window as any; w.__frames = []; w.__moves = [];
+        const loop = () => { w.__frames.push(performance.now()); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+        addEventListener('pointermove', () => w.__moves.push(performance.now()), { capture: true });
+      });
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number, y: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+      const dir = run % 2 ? -1 : 1;
+      await touch('touchStart', from.x, from.y);
+      for (let i = 1; i <= 60; i++) await touch('touchMove', from.x + dir * i * 2, from.y + dir * i);
+      await touch('touchEnd', 0, 0);
+      await page.waitForTimeout(300);
+      if (Math.abs((await bora()).mx - from.mx) < 20) throw new Error('dokunuş token\'ı taşımadı; ölçülen sürükleme değil');
+      const { f, m }: { f: number[]; m: number[] } = await page.evaluate(() => ({ f: (window as any).__frames, m: (window as any).__moves }));
+      runs.push(m.map(t => { const i = f.findIndex(s => s >= t); return i < 0 || i + 2 >= f.length ? NaN : Math.max(f[i + 1] - f[i], f[i + 2] - f[i + 1]); }).filter(c => c === c));
+      if (run < 2) await ready(); // drops the listeners
+    }
+    await page.close();
+    await browser.close();
+    const cost = runs.flat();
+    if (cost.length < 60) throw new Error(`sürüklemede yeterli kare ölçülemedi (${cost.length})`);
+    const p95 = pct(cost, 0.95);
+    console.log(`\nTelefon: ${model}, ${pkg}`);
+    console.log(`Sürükleme, gerçek telefon: medyan kare ${median(cost).toFixed(1)} ms, p95 kare ${p95.toFixed(1)} ms (${Math.round(1000 / p95)} fps), en uzun ${Math.max(...cost).toFixed(0)} ms; ${cost.length} hareket`);
+    console.log(`Hedef: p95 kare 33 ms ya da altı (30 fps). ${p95 <= 33.4 ? 'Tutuyor.' : 'Tutmuyor.'}`);
+  } finally {
+    try { adb('reverse', '--remove', `tcp:${port}`); } catch { /* already gone */ }
+    if (devtools) try { adb('forward', '--remove', `tcp:${devtools}`); } catch { /* already gone */ }
+  }
+}
+
 // ---- A fused build next to this one: the same served measurements, side by side.
 const buildAt = args.indexOf('--build');
 if (buildAt >= 0) {
@@ -285,6 +366,7 @@ if (buildAt >= 0) {
   process.exit(0);
 }
 
+if (args.includes('--android')) { await served(resolve('dist/server/main.js'), resolve('extensions')); process.exit(0); }
 await server();
 await served(resolve('dist/server/main.js'), resolve('extensions'));
 

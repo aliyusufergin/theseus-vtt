@@ -8,8 +8,13 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 - `npm run bench` measures drag frames as the time each drag step's frame takes, with the browser's frame-rate cap off. Headless Chromium on macOS runs at 10 fps, so the old frame numbers measured the machine rather than the table there. Saved baselines from before keep a 60 fps floor (17 ms).
 
+### Added
+
+- `npm run bench -- --android` measures dragging a token by touch on a real Android phone connected over adb (USB or wireless debugging), in whatever Chromium browser it has (Chrome, Brave, Samsung Internet…).
+
 ### Fixed
 
+- `npm run bench` stopped part way (`kill`, Ctrl-C) no longer leaves its table server running or its temporary folder behind.
 - `AGENTS.md` pointed agents to the example extensions inside `extensions/`; they are in `examples/`.
 
 - Stopping `npm run test:e2e` or `npm run fuse -- check` part way (a failure, Ctrl-C or `kill`) no longer leaves a test server running or its temporary folder behind.

@@ -52,7 +52,7 @@
   - Claude Code'un kum havuzunda yerel port açılamıyor (testler, bench, e2e) ve `~/.npm` yazılamıyor: npm için `--cache "$TMPDIR/npm-cache"`, sunucu açan komutlar kum havuzu dışında ya da `sandbox.network.allowLocalBinding: true` ile.
   - Masaüstü uygulaması kaynaktan `npm run desktop` ile açılır; `.dmg` CI'da üretiliyor.
 - **Gerçek telefon:**
-  - Android: USB'de hata ayıklama açıkken Chrome'a uzaktan bağlanılır (`chrome://inspect`, Playwright `_android`).
+  - Android: `npm run bench -- --android` (adb Mac'te `~/Library/Android/sdk/platform-tools`). Kablosuz hata ayıklamada bir kerelik `adb pair <ip:port> <kod>` (telefonda "eşleştirme koduyla eşle"); sonra telefon mDNS ile kendiliğinden bağlanıyor. Ekran açık ve kilitsiz olmalı. Tarayıcı adb ile açılıp DevTools soketine `adb forward` ile bağlanılıyor; Playwright'ın `_android.launchBrowser` yolu Chrome'da ek bayrak istiyor ve Chrome yoksa sonsuza dek bekliyor. Kullanıcının telefonunda Chrome yok, Brave var.
   - iPhone: Safari Web Inspector (Mac'te Safari → Geliştir).
   - Kare hızı (Done means 6) gerçek cihazda bu yoldan ölçülür.
 - **Aşağıdakiler eski Linux geliştirme makinesine özgü** (yönetici yetkisi ve ekran yoktu):

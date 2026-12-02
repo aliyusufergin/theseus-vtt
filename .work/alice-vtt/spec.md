@@ -112,11 +112,11 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 1. **Grupla ilk gerçek oturum.** Kullanıcı yapar; diğer maddeler beklemeden ilerler. **MILESTONE**
 2. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-3. **Kalıcı internet adresi:** Tailscale Funnel ve Cloudflare adlı tünel, Quick Tunnel'ın yanında. Gerçek hesaplarla ve gerçek telefonla denenir (Mac'te). Gerçek cihazlar gelince telefonda kare hızı (Done means 6) da ölçülür.
+3. **Kalıcı internet adresi:** Tailscale Funnel ve Cloudflare adlı tünel, Quick Tunnel'ın yanında. Gerçek hesaplarla ve gerçek telefonla denenir (Mac'te).
 4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
-- telefonda 30 fps: emülasyonda takılma kalmadı ama gerçek cihazda ölçülmeli; takılırsa harita çizimi WebGL'e taşınır,
+- telefonda 30 fps: üst sınıf bir telefonda (2021) 53 fps ölçüldü; orta sınıf bir telefonda ölçülmedi. Takılırsa harita çizimi WebGL'e taşınır,
 - kural API'sinin (komut, `react`, `see`) ajanın yazacağı özelliklere yetip yetmediği,
 - füzyonun gerçekte ne kadar kazandıracağı: bugünkü darboğazlar çoğunlukla çizim ve görsel işi, eklentiler arası geçiş değil,
 - arayüzde tıklama senaryolanmıyor: ajan arayüzü senaryo sonlarındaki ekran görüntüleriyle kontrol ediyor.
