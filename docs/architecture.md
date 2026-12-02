@@ -1,0 +1,63 @@
+# Architecture
+
+Theseus has a small core that knows nothing about any game. Everything a player sees comes from extensions: the map, tokens, dice, chat and fog.
+
+```
+browser (GM, players)                          server (Node)
+┌──────────────────────┐   commands      ┌──────────────────────────────────────┐
+│ client: panels, map  │ ──────────────▶ │ Table: one command at a time         │
+│ extension UIs        │                 │   extension rules → ops              │
+│                      │ ◀────────────── │   log + snapshots (data/)            │
+└──────────────────────┘   only what     │   visibility filter per connection   │
+                           this user     │ Images: tiles, fog masks (sharp)     │
+                           may see       │ Proposals: scenarios, restore points │
+                                         └──────────────────────────────────────┘
+```
+
+## The table (`src/core/table.ts`)
+
+- **One authoritative state.** The state is `extension → collection → id → record`. Each record carries its data and `visibleTo`, which is `'all'` or a list of user ids; the GM sees everything.
+- **Commands run one at a time,** in arrival order. A command may write only to its own extension's namespace, through `ctx.put` and `ctx.del`.
+  - If it returns `{ error }`, everything it wrote is discarded and the user sees the message.
+  - If it throws, the same happens, and the GM is told which extension failed.
+- **Reactions.** After a command commits, extensions that listed it in `reactTo` may react to the change. The command and its reactions reach clients as one update. Clients never see an in-between state.
+- **Visibility.**
+  - `visible()` combines a record's `visibleTo` with the extensions' `see` rules. A `see` rule is asked only about records that have the fields in its `seeWhen`.
+  - Each connection gets a projection, and after that only the differences.
+  - An image can be downloaded only by a user who receives a record that names the image's hash in an `asset` field.
+  - If an extension that has data or a `see` rule fails to load, players receive nothing: the table fails closed.
+- **Log and snapshots** (`src/core/store.ts`).
+  - Every commit is appended to `data/log.jsonl`, tagged with the extension and its version. Snapshots only make loading faster.
+  - The log stores results, not commands. Replaying it never runs extension code, so dice results and code changes don't rewrite history.
+- **Slow extensions.** A command or reaction that holds the queue for more than 100 ms is reported to the GM by name, as is a `see` rule that costs more than 30 ms over a player's view. Time spent waiting on image work doesn't count.
+
+## Images (`src/core/images.ts`)
+
+- Large maps are cut into 512 px tiles.
+- Under fog, a partly revealed tile is replaced for players by a masked copy. The masking happens on the server, so fogged pixels never leave it.
+- Image work runs in libvips (sharp), in parallel, off the JavaScript thread.
+
+## Extensions (`extensions/`, `src/server/extensions.ts`)
+
+- An extension is a folder with a `manifest.json` and up to two parts:
+  - `rules.ts`, which runs on the server;
+  - `ui.ts`, which runs in the browser as a panel or as map layers.
+- Both are bundled with esbuild. They run with full trust and are not sandboxed.
+- An extension registered under an existing name replaces the original. Built-ins can be replaced the same way.
+- The manifest declares the API version (`api: 1`) and dependencies (`needs`). When an extension is replaced, the scenarios of the extensions that depend on it run again.
+
+## The agent surface (`src/agent/`, `AGENTS.md`)
+
+- **Fake table:** the real `Table` in memory, with controlled dice, clock and ids, among about 400 background records.
+- **Scenarios** are the extension author's checks. Each is named with one sentence of the form "when this happens → this happens", in the GM's language.
+- **`npm run ext -- test`** runs the scenarios. For extensions with a UI, it also opens the resulting table in a headless browser, as the GM and as each player, and saves screenshots.
+- **`npm run ext -- propose`** sends extensions to the running table:
+  1. The server runs the scenarios again, in a worker, against what is actually installed.
+  2. The GM sees the results and approves or rejects.
+  3. Every approval leaves a restore point (`data/checkpoints.json`).
+  4. Rolling back cuts the log to that point. What was cut is kept in `data/undone/`.
+
+## Server and client (`src/server/`, `src/client/`)
+
+- **Server:** HTTP and WebSocket. Identity is a GM key and a join key; each player gets their own token, and a player who returns with the same name gets their old identity back. The server also handles export and import, and an optional Cloudflare tunnel.
+- **Client:** a single page. It mounts each extension's UI into a panel or into the main area. Through `window.theseus` it exposes the state the user may see, for debugging.

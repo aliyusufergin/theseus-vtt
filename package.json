@@ -1,6 +1,23 @@
 {
   "name": "theseus-vtt",
-  "version": "0.0.1",
+  "version": "0.1.0",
+  "description": "The open-source virtual tabletop where you can replace every piece. Every feature is an extension; describe new ones to an AI agent.",
+  "keywords": [
+    "virtual-tabletop",
+    "vtt",
+    "ttrpg",
+    "self-hosted",
+    "extensions",
+    "ai-agents"
+  ],
+  "homepage": "https://github.com/aliyusufergin/theseus-vtt#readme",
+  "bugs": {
+    "url": "https://github.com/aliyusufergin/theseus-vtt/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aliyusufergin/theseus-vtt.git"
+  },
   "private": true,
   "type": "module",
   "license": "MIT",

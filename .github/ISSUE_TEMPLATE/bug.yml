@@ -1,0 +1,29 @@
+name: Bug report
+description: Something at the table didn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: Theseus version or commit, Node version, OS; the device and browser of whoever saw the problem (GM or player, phone or desktop); local network or tunnel.
+    validations:
+      required: true
+  - type: textarea
+    id: extensions
+    attributes:
+      label: Extensions
+      description: Extensions installed besides the built-in ones, if any.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Server output
+      description: Relevant lines from the terminal running `npm start`. Remove links and keys first.
+      render: text

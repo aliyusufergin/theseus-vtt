@@ -2,90 +2,101 @@
 
 *The open-source virtual tabletop where you can replace every piece, and it's still your table.*
 
-Modüler, oyun sisteminden bağımsız bir sanal masa (VTT). Harita, token, zar, sohbet ve sis dahil her özellik bir eklentidir. Lisans: MIT.
+[![CI](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/ci.yml/badge.svg)](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Node 22+](https://img.shields.io/badge/node-%E2%89%A522-339933)
 
-> Eklentiler tam yetkiyle çalışır. Sadece güvendiğin eklentileri kur.
+[Türkçe](README.tr.md)
 
-## Kurulum
+Theseus is a self-hosted virtual tabletop (VTT) for tabletop role-playing games. It doesn't know any game system. Every feature is an extension, including the map, tokens, dice, chat and fog of war. Built-in extensions have no special access, and you can replace any of them.
 
-Gerekenler: [Node.js](https://nodejs.org) 22 ya da üstü.
+You don't need to write code to add a feature. Describe it to a coding agent (Claude Code, Codex, pi, …). The agent writes the extension and tests it on a simulated table. You see what it does in your browser before anything changes, and one click puts the table back if you change your mind.
+
+| GM, desktop | Player, phone |
+|---|---|
+| ![The GM's view: a dungeon map with fog, tokens including a hidden orc, chat with a whisper, and a hidden dice roll](docs/images/gm.png) | ![The same table on a player's phone: fogged rooms, the hidden orc and the hidden roll are absent](docs/images/phone.png) |
+
+The player's phone never receives the fogged rooms, the hidden orc or the GM's hidden roll. Hidden information is filtered on the server; it is not merely hidden in the player's browser.
+
+> **Status: early.** The core and the built-in extensions are complete and tested. The first real group session is next. For now the interface is in Turkish.
+
+## Features
+
+- **Join with a link.** Players get a link, type a name and play; they need no account. They rejoin as themselves after a reload, a dropped connection or a server restart. Phones work with touch.
+- **Play over the internet** through a Cloudflare quick tunnel (`npm start -- --tunnel`), or on your local network.
+- **Built-in extensions:**
+  - a tiled map for large images;
+  - tokens: owned by a player, or hidden by the GM;
+  - dice, including hidden rolls;
+  - chat with whispers;
+  - fog of war computed on the server.
+- **Secrets stay on the server.**
+  - The server holds the only true state and sends each player only what they may see: state, events, chat and map pixels.
+  - Under the fog, map tiles are cut on the server, so a player can't download the fogged area.
+- **Add features by describing them** to an agent, using the workflow described below.
+- **Undo an install.** Every approved extension leaves a restore point. One click returns the whole table to the moment before the install. Before it happens, the GM sees what will be lost.
+- **Faults stay contained.** An extension that throws is caught and reported to the GM by name; the session keeps running. An extension that holds the table up for too long is reported too.
+- **Export and import** a whole game as one file: state, images, extensions and their versions, and players.
+
+## Quick start
+
+You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```sh
+git clone https://github.com/aliyusufergin/theseus-vtt.git
+cd theseus-vtt
 npm install
 npm start
 ```
 
-Terminalde her adres için (bu bilgisayar ve yerel ağdaki IP'leri) bir GM linki ve bir oyuncu linki çıkar:
+The terminal prints a **GM link** and a **player link** for this computer and for each local network address.
 
-- **GM linki:** kendin aç, kimseyle paylaşma. Açtıktan sonra anahtar adres çubuğundan silinir ve bu tarayıcıda saklanır.
-- **Oyuncu linki:** oyunculara gönder. Oyuncu adını girip katılır.
+- **GM link:** open it yourself and don't share it.
+- **Player link:** send it to your players.
 
-Sayfa yenilenir ya da bağlantı koparsa oyuncu kendiliğinden aynı kimlikle döner. Farklı bir linkle (ör. yeni tünel adresi) gelen oyuncu aynı adı girince eski kimliğine ve tokenlarına döner; o ad o anda masadaysa kabul edilmez.
+To play over the internet, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `npm start -- --tunnel`. The tunnel's address changes every time you start it. Players who come back through a new link and type the same name get their old identity and tokens back.
 
-Aynı ağdaki (ev Wi-Fi'ı) cihazlar, terminalde yazan yerel IP'li linkle bağlanabilir.
+The table is saved in `data/`; stop and start the server and it continues where it left off.
 
-## İnternetten oynamak
+## Adding a feature with an agent
 
-1. [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) kur.
-2. `npm start -- --tunnel` ile başlat.
-3. Terminalde "İnternet linkleri" başlığı altındaki GM ve oyuncu linklerini kullan.
+1. With the table running, start a coding agent in this folder and describe what you want. For example: *"Track initiative; skip monsters at 0 hp; players must not see monster hp."*
+2. The agent reads [`AGENTS.md`](AGENTS.md) and writes the extension in `workshop/`.
+3. It runs scenarios on a simulated table (`npm run ext -- test`). These are short sentences of the form "when this happens → this happens", each checked in seconds. It then opens the result in a headless browser as the GM and as a player.
+4. The agent proposes the extension (`npm run ext -- propose`). Your screen shows each scenario, whether it held, and what it changed and who can see it. You click **Kur** (install) or **Reddet** (reject).
 
-Bu linklerle ilgili bilinmesi gerekenler:
+[`examples/initiative`](examples/initiative) is an extension a fresh agent wrote from that one sentence, using only the docs.
 
-- Adres her açılışta değişir: sunucuyu yeniden başlatırsan yeni linki oyunculara tekrar gönder. Oyuncular aynı adı girince kaldıkları yerden devam eder.
-- Linki paylaşmadan önce 10–30 saniye bekle; yeni adresin her yerde çalışması biraz sürebilir.
-- Cloudflare bu hizmeti deneme amaçlı sunuyor ve bir çalışma süresi garantisi yok.
+## How it works
 
-## Oynarken
+- **The server holds the only true state.** Browsers send commands. Extensions handle the commands on the server and write records.
+- **Each record says who may see it.** Extensions can add visibility rules; fog is one. Every client receives only the records it may see.
+- **Every write is logged** and tagged with the extension that made it. The log and periodic snapshots are what make restarts and restore points work.
+- **Extensions are plain TypeScript modules with full trust.** Each one has:
+  - optional server rules: commands, reactions to other extensions, visibility rules;
+  - an optional browser UI: a panel, or layers drawn on the map.
 
-- **Harita (GM):**
-  - Sol üstten görsel yükle, istersen ızgara boyutunu gir.
-  - Haritayı fareyle ya da tek parmakla kaydır, tekerlek ya da iki parmakla yakınlaştır.
-- **Sis (GM):**
-  - Haritadan önce açabilirsin; açıkken yüklenen harita sisli başlar.
-  - Alan açmak ya da kapatmak için "alan aç" / "alan kapat"ı seç ve haritada sürükle. Kaydırmaya dönmek için "kaydır"ı seç.
-  - Oyunculara sisli alanın görüntüsü ve içindeki tokenlar hiç gönderilmez.
-- **Tokenlar:**
-  - GM istediği tokenı ekler; "gizli" işaretlerse oyuncular o tokenı görmez.
-  - Oyuncu kendi tokenını ekler ve sürükler.
-- **Zar:** `2d6+1` gibi. "Gizli" işaretlenirse zarı sadece atan ve GM görür.
-- **Sohbet:** herkese, ya da bir kişiye fısıltı. GM fısıltıları da görür.
+  Built-ins use the same public API as everyone else.
 
-Veri `data/` klasöründe durur. Sunucuyu kapatıp açınca masa kaldığı yerden devam eder.
+More in [docs/architecture.md](docs/architecture.md).
 
-## Oyunu başka bir kuruluma taşımak
+> **Extensions run with full trust.** They are not sandboxed. Install only extensions you trust. Hidden information is guaranteed by the core and the built-in extensions; an extension you install can break that guarantee.
 
-1. GM ekranının sağ üstündeki **Dışa aktar** düğmesine bas. Tarayıcı `masa-….theseus.json` adında tek bir dosya indirir.
-   - Dosyada masanın tamamı var: haritalar ve görseller, tokenlar, zarlar, sohbet, sis, kurulu eklentilerin kodu ve sürümleri, oyuncular.
-   - **Gizli bilgiler de dosyada.** Dosyayı oyunculara verme.
-   - Geri alma geçmişi dosyaya girmez.
-   - Çalışmayan bir eklenti varsa dışa aktarım yapılmaz. Önce o eklentiyi düzelt ya da geri al.
-2. Diğer kurulumda `npm run import -- masa-….theseus.json` çalıştır. Oyun `data/` klasörüne açılır; başka bir klasör için `--data ./klasör` ekle.
-   - İçinde oyun olan bir klasörün üzerine yazılmaz.
-   - Eklentilerin o kurulumdakinden farklı olanları dosyadaki haliyle kurulur. Böylece oyun dışa aktarıldığı kodla çalışır.
-3. `npm start` ile aç. GM ve oyuncu linkleri yenidir. Oyuncular yeni linkle katılıp eski adlarını girince kendi tokenlarına döner.
+## Development
 
-## Ajanla özellik eklemek
+```sh
+npm test               # core tests: hidden information, restarts, faulty extensions, undo
+npm run test:e2e       # GM and two players in a real browser (needs Playwright's Chromium)
+npm run typecheck
+npm run ext -- test    # every extension's scenarios on the simulated table
+```
 
-Masaya yeni bir özelliği bir kodlama ajanına (Claude Code, Codex, pi vb.) anlatarak ekleyebilirsin:
+Benchmarks and other scripts are listed in [CONTRIBUTING.md](CONTRIBUTING.md). To write an extension by hand, read [`AGENTS.md`](AGENTS.md); it serves people as well as agents.
 
-1. Masa açıkken (`npm start`), bu klasörde ajanı başlat ve ne istediğini sade bir dille anlat. Örnek: "İnisiyatif sırası takibi ekle; canı 0 olan canavarın sırası atlansın, canavarların canını oyuncular görmesin."
-2. Ajan `AGENTS.md`'yi okur, özelliği `workshop/` altında yazar ve sahte bir masada dener.
-3. Ajan özelliği masaya önerir. GM ekranının üstünde bir **Yeni özellik önerisi** kutusu çıkar. Kutuda ajanın denediği her durum tek cümleyle yazar ("şu olunca → şu oluyor"); yanında ✓ ya da ✗ ve o durumda masada nelerin değiştiği, kimin görebildiği görünür.
-4. **Kur**'a basarsan özellik hemen herkesin ekranına gelir; **Reddet**'e basarsan hiçbir şey değişmez.
+## Contributing
 
-Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının üstündeki **Ajanla kurulanlar** satırında her birinin yanında **Geri al** düğmesi var:
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
-- Basınca önce neyin kaybolacağı gösterilir: masa o özellik kurulmadan önceki ana döner. O andan sonra masada yapılan her şey (zarlar, token hareketleri…) ve sonraki kurulumlar da geri alınır.
-- Onaylarsan herkesin ekranı o ana döner. Kaybolanlar silinmez, sunucuda `data/undone/` klasörüne yedeklenir.
-- Geri alma, ajanla (öneriyle) kurulan özellikler içindir. `extensions/` klasörüne elle konan bir eklentinin geri alma noktası yoktur.
+## License
 
-Örnek, ajan yazımı bir eklenti: `examples/initiative`.
-
-## Geliştirme
-
-- `npm test`: çekirdek testleri.
-- `npm run test:e2e`: tarayıcıda uçtan uca deneme (Playwright Chromium gerekir).
-- `npm run typecheck`: tip kontrolü.
-- `npm run ext -- test [klasör…]`: eklenti senaryolarını sahte masada koşar.
-- **Eklenti yazmak:** `AGENTS.md` (ajanlar ve insanlar için).
+[MIT](LICENSE)
