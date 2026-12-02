@@ -45,6 +45,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 - Kod bilmeyen bir GM için tam kolay kurulum (masayı açan bilgisayar uygulaması bu işte, ilk adım).
 - Uygulama mağazaları (App Store, Play Store).
+- Native uygulamalar: telefonda ve bilgisayarda Electron ve PWA yerine sistemin kendi uygulaması (ya da Tauri gibi daha hafif bir ara yol).
 - Merkezi eklenti deposu veya mağaza.
 - Barındırılan (hosted) bir servis.
 - 3D.

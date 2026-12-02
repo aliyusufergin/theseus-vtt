@@ -191,3 +191,4 @@
 
 - **2026-12-02, "yapılmayacaklar" düzeltildi (kullanıcı).** Mağazalar, barındırılan servis, tam kolay kurulum, eklenti mağazası, 3D ve seçerek geri alma "hiç" değil, "ilk sürümde değil" demekti; spec'te ayrı bölüm oldu. Gömülü yapay zekâ sohbeti, kapalı kutu/izin modeli, ortak masa ekranı ve oyun sistemi kuralları "yapılmayacaklar"da kaldı.
 - **2026-12-02, kayıt depoya giriyor (kullanıcı).** Geliştirme Mac'te sürecek; `.work/` artık depoda (herkese açık). Göndermeden önce tarandı: e-posta, anahtar, yerel adres, makine yolu yok. Bundan sonra kayda gizli bilgi yazılmaz.
+- **2026-12-02, native uygulamalar sonraya (kullanıcı).** "İlk sürümde değil" listesine eklendi. Bugünkü gerekçe: sunucu ve eklentiler Node/JS; Electron aynı kodu üç sistemde değiştirmeden çalıştırıyor. Bedeli ~130 MB kurulum ve bellek. Tauri ara yol: küçük dosya, ama Node'u yanında taşıması gerekir ve üç farklı tarayıcı motorunda çizim hızı ayrı sınanmalı.
