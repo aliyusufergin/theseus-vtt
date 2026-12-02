@@ -25,17 +25,19 @@ export class Images {
     const { data, info } = await sharp(a.buf, { limitInputPixels: 10000 * 10000 }).rotate().raw().toBuffer({ resolveWithObject: true });
     const raw = { raw: { width: info.width, height: info.height, channels: info.channels } };
     const out = a.type === 'image/png' ? 'image/png' : 'image/jpeg';
-    const tiles: Tile[] = [];
+    // Tiles are encoded in parallel on libvips' threads; the decoded image is shared, not copied.
+    const jobs: Promise<Tile>[] = [];
     for (let row = 0, y = 0; y < info.height; row++, y += size) {
       for (let col = 0, x = 0; x < info.width; col++, x += size) {
-        const w = Math.min(size, info.width - x), h = Math.min(size, info.height - y);
-        const buf = await this.encode(sharp(data, raw).extract({ left: x, top: y, width: w, height: h }), out);
-        const r = this.assets.put(buf);
-        if ('error' in r) throw new Error(r.error);
-        tiles.push({ col, row, x, y, w, h, asset: r.hash });
+        const w = Math.min(size, info.width - x), h = Math.min(size, info.height - y), at = { col, row, x, y, w, h };
+        jobs.push(this.encode(sharp(data, raw).extract({ left: x, top: y, width: w, height: h }), out).then(buf => {
+          const r = this.assets.put(buf);
+          if ('error' in r) throw new Error(r.error);
+          return { ...at, asset: r.hash };
+        }));
       }
     }
-    return { width: info.width, height: info.height, tiles };
+    return { width: info.width, height: info.height, tiles: await Promise.all(jobs) };
   }
 
   /** A copy of the image with the given rectangles (image pixel coordinates) painted solid black. */

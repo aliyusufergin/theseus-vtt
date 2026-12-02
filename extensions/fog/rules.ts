@@ -57,6 +57,7 @@ async function syncTiles(ctx: Ctx, f: FogState | undefined, area?: { x: number; 
   const tiles = ctx.ext('map').list('tiles') as { id: string; data: MapTile }[];
   const ids = new Set(tiles.map(t => t.id));
   for (const { id } of ctx.list('fogtiles')) if (!ids.has(id)) ctx.del('fogtiles', id);
+  const masks: Promise<void>[] = []; // made in parallel
   for (const { id, data: t } of tiles) {
     if (area && (t.x >= area.x + area.w || t.y >= area.y + area.h || t.x + t.w <= area.x || t.y + t.h <= area.y)) continue;
     const had = ctx.get('fogtiles', id) !== undefined;
@@ -75,9 +76,9 @@ async function syncTiles(ctx: Ctx, f: FogState | undefined, area?: { x: number; 
       }
     }
     if (!any) { if (had) ctx.del('fogtiles', id); continue; } // fully fogged: nothing at all
-    const asset = await ctx.images.mask(t.asset, rects);
-    ctx.put('fogtiles', id, { left: t.x, top: t.y, w: t.w, h: t.h, asset } satisfies FogTile);
+    masks.push(ctx.images.mask(t.asset, rects).then(asset => ctx.put('fogtiles', id, { left: t.x, top: t.y, w: t.w, h: t.h, asset } satisfies FogTile)));
   }
+  await Promise.all(masks);
 }
 
 const state = (ctx: Ctx) => ctx.get('fog', 'state') as FogState | undefined;
