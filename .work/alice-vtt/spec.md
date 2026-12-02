@@ -101,7 +101,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 - **Paylaşım:** git, npm ya da dosya ile.
 - **Oyuncuların internetten bağlanması:**
   - Cloudflare Quick Tunnel (`npm start -- --tunnel`): en zahmetsizi, ama adres her açılışta değişir; oyuncular aynı adla eski kimliklerine döner.
-  - Kalıcı adres için iki seçenek daha (kullanıcı seçti): Tailscale Funnel (GM'in ücretsiz Tailscale hesabı) ve Cloudflare adlı tünel (GM'in alan adı).
+  - Kalıcı adres için Tailscale Funnel (GM'in ücretsiz Tailscale hesabı; kullanıcı seçti). Cloudflare adlı tünel (GM'in alan adı) de düşünülmüştü; kullanıcı Tailscale'i yeterli buldu.
   - GM bunlardan birini uygulamanın menüsünden seçer; oyuncular hiçbir şey kurmaz.
   - Kalıcı adres, telefona kurulan uygulamanın her oturumda çalışmasını da sağlar.
 - **Uygulamalar:** telefonda ana ekrana kurulan web uygulaması (PWA); mağaza gerekmez. Android tam kurulumu yalnız https'te (tünel) yapıyor ve tünel adresi her açılışta değiştiği için kurulan uygulama bir oturum geçerli; kalıcı adres sonraki işte (kolay kurulum). Bilgisayar uygulaması Electron: sunucu zaten Node, içinde aynen çalışır; bilgisayardaki oyuncu linki uygulamaya yapıştırarak katılır, adres değişse de çalışır.
@@ -112,8 +112,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 1. **Grupla ilk gerçek oturum.** Kullanıcı yapar; diğer maddeler beklemeden ilerler. **MILESTONE**
 2. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-3. **Kalıcı internet adresi: Cloudflare adlı tünel** (Tailscale Funnel yapıldı), Quick Tunnel'ın yanında. Gerçek hesapla ve gerçek telefonla denenir (Mac'te).
-4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+3. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: üst sınıf bir telefonda (2021) 53 fps ölçüldü; orta sınıf bir telefonda ölçülmedi. Takılırsa harita çizimi WebGL'e taşınır,

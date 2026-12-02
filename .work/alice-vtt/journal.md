@@ -218,3 +218,5 @@
   - Gerçek telefon (Brave): kalıcı adresten katıldı, ana ekrana kısayol eklendi (Brave WebAPK yapmıyor, kısayol tam ekran `WebappActivity` olarak açılıyor). Masa kapatıldı ve aynı adresle açıldı; uygulama aynı kimlikle ("Ali", yeni oyuncu yok) bağlandı.
   - İlk açılışta, masa yeni açılırken Funnel birkaç saniye dışarıdan ulaşılamaz olduğu için "ulaşılamıyor" sayfası çıktı. Sayfa artık 5 sn'de bir manifest'i yokluyor ve masa açılınca kendisi geçiyor (e2e sınıyor). Metni geçici adrese özgü hale geldi.
 - **2026-12-02, bench düzeltmesi ve Mac kaydı.** GM ekranında sürüklenen T0, haritanın araç çubuğunun altında kalıyordu: fare bir input'a basıyordu, yani "dizüstü kare" ölçümü hiç sürükleme ölçmemişti (Linux kaydında da). Artık haritanın ortasındaki T24 sürükleniyor; nokta haritada değilse ya da token taşınmadıysa bench hata veriyor. Mac kaydı alındı (makine sakinken): dizüstü 0,9 ms, telefon emülasyonu 5,1 ms, harita yükleme 1468 ms; ardından koşu "gerileme yok".
+
+- **2026-12-02, Cloudflare adlı tünel rotadan çıktı (kullanıcı).** Kalıcı adres için Tailscale Funnel yeterli bulundu; fikir `.work/parked.md`'de. Rotada yalnız kullanıcının kilometre taşları kaldı.
