@@ -2,12 +2,18 @@
 // reload, server restart with automatic reconnect, and a throwing extension installed live.
 // Run: npm run test:e2e   (needs Playwright's Chromium; see .work/knowledge.md → Ortam)
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync as mkdtemp, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, devices, type Page, type BrowserContext } from 'playwright';
 import { startServer } from '../src/server/server.ts';
 
+// Every folder this run makes is removed when it ends, pass or fail.
+const temps: string[] = [];
+const mkdtempSync = (prefix: string) => { const d = mkdtemp(prefix); temps.push(d); return d; };
+process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+// The agent CLI's fake tables and screenshots go here too (THESEUS_TMP), so they are removed with it.
+process.env.THESEUS_TMP = mkdtempSync(join(tmpdir(), 'theseus-e2e-tmp-'));
 const dataDir = mkdtempSync(join(tmpdir(), 'theseus-e2e-'));
 const opts = { port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' };
 let srv = await startServer(opts);

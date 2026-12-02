@@ -5,7 +5,8 @@
 //
 // Every approval leaves a checkpoint (data/checkpoints.json): where the log was, and the files in
 // data/extensions/ it overwrote. Rolling back to one returns the whole table to that moment.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Table } from '../core/table.ts';
@@ -186,12 +187,15 @@ export class Proposals {
     for (const s of b.sources) installed.set(s.manifest.name, s);
     const scenarios = [...b.scenarios, ...dependents(live, new Set(b.sources.map(s => s.manifest.name)))];
     const ms = this.deadlineMs ?? Math.min(120_000, 15_000 + scenarios.length * 20_000);
+    // The fake tables' folders go under one folder of this run, removed once the worker has ended,
+    // however it ended (a scenario that never returns gets the worker terminated).
+    const tmp = mkdtempSync(join(tmpdir(), 'theseus-run-'));
     return new Promise(res => {
-      const w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios } });
+      const w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios }, env: { ...process.env, THESEUS_TMP: tmp } });
       const timer = setTimeout(() => { w.terminate(); res({ error: `senaryolar ${ms / 1000} saniyede bitmedi` }); }, ms);
       w.once('message', m => { clearTimeout(timer); w.terminate(); res(m.error ? { error: m.error } : m.results); });
       w.once('error', e => { clearTimeout(timer); res({ error: String(e?.message ?? e) }); });
-      w.once('exit', () => { clearTimeout(timer); res({ error: 'senaryolar yarıda kesildi' }); });
+      w.once('exit', () => { clearTimeout(timer); rmSync(tmp, { recursive: true, force: true }); res({ error: 'senaryolar yarıda kesildi' }); });
     });
   }
 

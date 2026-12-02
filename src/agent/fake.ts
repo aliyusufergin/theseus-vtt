@@ -29,7 +29,8 @@ export class FakeTable {
   private seed = 1;
   private clock = Date.UTC(2026, 0, 1);
   private ids = 0;
-  readonly dir = mkdtempSync(join(tmpdir(), 'theseus-fake-'));
+  // THESEUS_TMP: a folder the caller removes afterwards (the server, for a worker it may have to kill).
+  readonly dir = mkdtempSync(join(process.env.THESEUS_TMP ?? tmpdir(), 'theseus-fake-'));
   private assets = new Assets(this.dir);
   readonly table: Table;
   private static made = 0;

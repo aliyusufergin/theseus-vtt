@@ -30,7 +30,7 @@ export class UiCheck {
   /** Screenshots go to a new folder of their own (`dir`). Fails with a message the agent can act on if there is no browser. */
   static async open(): Promise<UiCheck | { error: string }> {
     try {
-      return new UiCheck(await chromium.launch(), mkdtempSync(join(tmpdir(), 'theseus-ui-')));
+      return new UiCheck(await chromium.launch(), mkdtempSync(join(process.env.THESEUS_TMP ?? tmpdir(), 'theseus-ui-')));
     } catch (e) {
       return { error: `başsız tarayıcı açılamadı (${String((e as Error).message).split('\n')[0]}). Kurmak için: npx playwright install --with-deps chromium` };
     }

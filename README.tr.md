@@ -95,6 +95,7 @@ Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının
 - `npm test`: çekirdek testleri.
 - `npm run test:e2e`: tarayıcıda uçtan uca deneme (Playwright Chromium gerekir).
 - `npm run typecheck`: tip kontrolü.
+- `npm run bench`: performans ölçümü; kayıtlı sonuçlarla karşılaştırır, belirgin yavaşlamada hata verir.
 - `npm run ext -- test [klasör…]`: eklenti senaryolarını sahte masada koşar.
 - **Eklenti yazmak:** `AGENTS.md` (ajanlar ve insanlar için).
 - Katkı: [CONTRIBUTING.md](CONTRIBUTING.md), güvenlik bildirimi: [SECURITY.md](SECURITY.md).

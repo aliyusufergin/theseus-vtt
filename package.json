@@ -31,7 +31,8 @@
     "test:e2e": "node scripts/build.mjs && node dist/test-e2e/e2e.js",
     "typecheck": "tsc --noEmit",
     "ext": "node scripts/build.mjs && node dist/agent/cli.js",
-    "import": "node scripts/build.mjs && node dist/server/import.js"
+    "import": "node scripts/build.mjs && node dist/server/import.js",
+    "bench": "node scripts/build.mjs && node dist/test-e2e/bench.js"
   },
   "dependencies": {
     "esbuild": "^0.28.2",

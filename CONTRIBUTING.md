@@ -28,13 +28,7 @@ Run these before opening a pull request; CI runs them too.
 | `npm run ext -- test examples/initiative` | the example extension |
 | `npm run test:e2e` | GM and two players (one on an emulated phone) in a real browser: network traffic leaks, reloads, server restart, a faulty extension installed live and rolled back |
 
-Benchmarks (after `npm run build`):
-
-| Command | Measures |
-|---|---|
-| `node dist/test-e2e/bench-session.js` | a two-hour session on the server |
-| `node dist/test-e2e/bench-fog.js` | map loading, fog reveal, image permission |
-| `CPU_THROTTLE=4 node dist/test-e2e/bench-client.js` | frame times while dragging (rough phone approximation) |
+**Performance:** `npm run bench` measures the server (map loading, fog, commands and a player's view over a two-hour session, restart), the network path (a command reaching five players) and the browser (frame times while dragging, on a laptop and on an emulated phone). It compares the numbers with `bench/baseline.json` and exits with an error if something got more than 30% slower. Baselines are per machine: on a different machine the comparison is shown but not judged. After a deliberate change, save new numbers with `npm run bench -- --save` and commit them. The browser part needs Playwright's Chromium; `--no-browser` skips it. Headless Chromium has no GPU and is capped at 60 fps, so the frame numbers are a lower bound and the emulated phone is only a rough approximation.
 
 Other scripts: `node dist/test-e2e/look.js <dir>` and `look-proposal.js <dir>` save screenshots of the table and of the proposal dialog; `shots.js` regenerates the README images.
 
@@ -43,7 +37,7 @@ Other scripts: `node dist/test-e2e/look.js <dir>` and `look-proposal.js <dir>` s
 - **Hidden information never leaves the server.** Anything a player must not see (GM-only records, hidden rolls, fogged pixels) is filtered on the server, in state, events and chat alike. A change that could weaken this needs a test that would catch the leak.
 - **The core knows no game system**, and built-in extensions use only the public API (`Ctx`, `Rules`, `TableUi`). No special cases for built-ins in `src/`.
 - **Persistent data changes come with a migration.**
-- **Performance is measured, not assumed.** If a change touches a hot path (commands, visibility, drawing, images), run the relevant benchmark and put the numbers in the pull request.
+- **Performance is measured, not assumed.** If a change touches a hot path (commands, visibility, drawing, images), run `npm run bench` and put the result in the pull request.
 - User-facing text is in Turkish for now.
 
 ## Pull requests

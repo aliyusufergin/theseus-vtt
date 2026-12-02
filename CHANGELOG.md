@@ -4,6 +4,14 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Added
+
+- `npm run bench`: one performance check for the server, the network path and the browser, compared with saved numbers.
+
+### Fixed
+
+- Tests and benchmarks no longer leave temporary folders behind.
+
 ## [0.1.0] - 2026-12-02
 
 First public version.

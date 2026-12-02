@@ -89,6 +89,7 @@ npm test               # core tests: hidden information, restarts, faulty extens
 npm run test:e2e       # GM and two players in a real browser (needs Playwright's Chromium)
 npm run typecheck
 npm run ext -- test    # every extension's scenarios on the simulated table
+npm run bench          # performance, compared with the saved numbers
 ```
 
 Benchmarks and other scripts are listed in [CONTRIBUTING.md](CONTRIBUTING.md). To write an extension by hand, read [`AGENTS.md`](AGENTS.md); it serves people as well as agents.

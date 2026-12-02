@@ -1,0 +1,18 @@
+{
+  "machine": "Intel(R) N150 ×4, Node 22.22.1",
+  "date": "2026-12-02",
+  "results": {
+    "mapLoad": 1040.399,
+    "fogReveal": 54.76,
+    "move": 0.083,
+    "moveLate": 0.05,
+    "view": 0.682,
+    "viewSize": 106.554,
+    "tileAllowed": 0.101,
+    "restart": 25.506,
+    "reach": 1.238,
+    "reachP95": 1.568,
+    "frameGm": 16.7,
+    "framePhone": 16.8
+  }
+}

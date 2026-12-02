@@ -15,7 +15,9 @@ const bora: User = { id: 'p-bora', name: 'Bora', role: 'player' };
 const dice = await readExtension('extensions/dice');
 /** rules: an ES module source, as the loader would produce after bundling. */
 const ext = (name: string, rules: string): ExtensionSource => ({ manifest: { name, version: '1.0.0', api: 1 }, rules });
-const dir = () => mkdtempSync(join(tmpdir(), 'theseus-'));
+const dirs: string[] = [];
+const dir = () => { const d = mkdtempSync(join(tmpdir(), 'theseus-')); dirs.push(d); return d; };
+process.on('exit', () => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 async function table(d = dir(), opts = {}) {
   const t = new Table(new Store(d), opts);
