@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="tr">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1b2433">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -11,58 +11,202 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <title>Theseus</title>
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  /* Theme: every colour and size the table and its panels use. A theme replaces these, nothing else. */
+  :root {
+    color-scheme: dark;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --chrome: #1b2433;   /* bars and the side column */
+    --surface: #222d40;  /* cards, inputs' surroundings */
+    --raised: #2b3850;   /* buttons */
+    --field: #121a27;    /* inputs */
+    --line: #36445d;
+    --text: #e9edf4;
+    --muted: #a6b1c4;
+    --accent: #4d8dff;   /* the main action */
+    --on-accent: #fff;
+    --danger: #f0705c;   /* errors, and what only the GM sees */
+    --ok: #3fbf86;
+    --warn: #f2b23d;
+    --radius: 8px;
+    --tap: 40px;         /* smallest control height; phones get 44 */
+  }
   html, body { margin: 0; height: 100%; }
-  html { background: Canvas; color: CanvasText; }
-  body { display: flex; flex-direction: column; }
-  header { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; padding: .4rem 1rem; border-bottom: 1px solid #8884; }
-  #conn[data-ok="0"] { color: #c33; }
-  #export { margin-left: auto; }
-  #export[hidden] { display: none; }
-  #notices:empty, #links:empty { display: none; }
-  #notices { background: #c332; padding: .4rem 1rem; }
-  #proposals:empty, #installs:empty, #fusions:empty { display: none; }
-  #fusions { padding: .4rem 1rem; display: grid; gap: .6rem; }
-  .fused { background: #f59e0b33; padding: .4rem .8rem; border-radius: 6px; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
-  .proposal table { border-collapse: collapse; font-size: .9rem; margin: .3rem 0; }
-  .proposal td, .proposal th { padding: .15rem .6rem .15rem 0; text-align: left; }
-  .proposal .faster { color: #16a34a; font-weight: 600; }
-  #installs { padding: .3rem 1rem; font-size: .9rem; display: flex; gap: .5rem 1rem; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #8884; }
-  #proposals { padding: .4rem 1rem; display: grid; gap: .6rem; max-height: 60vh; overflow: auto; }
-  .proposal { border: 2px solid #3b82f6; border-radius: 8px; padding: .6rem .8rem; }
-  .proposal h3 { margin: 0 0 .3rem; font-size: 1rem; }
+  body { display: flex; flex-direction: column; background: var(--chrome); color: var(--text); font: 15px/1.4 var(--font); }
+  [hidden] { display: none !important; }
+
+  /* Controls: plain elements look right, in every panel, extensions' included. */
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button {
+    min-height: var(--tap); padding: 0 .9rem; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--raised); cursor: pointer; white-space: nowrap;
+  }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.quiet { background: transparent; border-color: transparent; }
+  button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]), select, textarea {
+    min-height: var(--tap); box-sizing: border-box; padding: 0 .6rem; border: 1px solid var(--line); border-radius: var(--radius);
+    background: var(--field); min-width: 0;
+  }
+  textarea { padding: .5rem .6rem; }
+  input[type=checkbox], input[type=radio] { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); margin: 0; }
+  input[type=color] { width: var(--tap); height: var(--tap); padding: 2px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--field); }
+  label:has(> input[type=checkbox]), label:has(> input[type=radio]) { display: inline-flex; align-items: center; gap: .45rem; min-height: var(--tap); cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input::placeholder { color: var(--muted); opacity: .8; }
+  code { font-size: .9em; }
+  .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+  .muted { color: var(--muted); }
+  .err { color: var(--danger); }
+  .err:empty { display: none; }
+  .empty { color: var(--muted); text-align: center; padding: 1.5rem .5rem; }
+
+  /* Top bar */
+  #bar { display: flex; align-items: center; gap: .9rem; min-height: 56px; padding: 0 1rem; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 1.15rem; letter-spacing: .01em; }
+  #who { display: flex; align-items: center; gap: .5rem; }
+  /* Who you are is in the list of people; #me stays for screen readers. */
+  #me { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  #conn { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .9rem; }
+  #conn::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--ok); }
+  #conn[data-ok="0"] { color: var(--danger); }
+  #conn[data-ok="0"]::before { background: var(--danger); }
+  #people { display: flex; gap: .35rem; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+  #people li { display: inline-flex; align-items: center; gap: .4rem; height: 30px; padding: 0 .7rem 0 3px; border-radius: 15px; background: var(--surface); font-size: .9rem; white-space: nowrap; }
+  #people li .dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: .8rem; background: var(--raised); }
+  #people li.gm .dot { background: var(--warn); color: #1b2433; }
+  #people li.off { opacity: .5; }
+  #bar .actions { margin-left: auto; display: flex; gap: .5rem; align-items: center; }
+  #net { font-size: .9rem; color: var(--muted); display: inline-flex; align-items: center; gap: .4rem; }
+  #net[data-on="1"]::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--ok); }
+
+  /* Messages for the GM: faults, proposals, fused builds */
+  #notices, #proposals, #installs, #fusions { padding: .5rem 1rem; display: grid; gap: .5rem; }
+  #notices:empty, #proposals:empty, #installs:empty, #fusions:empty { display: none; }
+  #notices > div { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .5rem .8rem; border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 18%, var(--chrome)); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); }
+  #installs { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; font-size: .9rem; border-bottom: 1px solid var(--line); }
+  .fused { background: color-mix(in srgb, var(--warn) 18%, var(--chrome)); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); padding: .5rem .8rem; border-radius: var(--radius); display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  #proposals { max-height: 60vh; overflow: auto; }
+  .proposal { border: 1px solid var(--accent); border-radius: 10px; padding: .8rem 1rem; background: var(--surface); }
+  .proposal h3 { margin: 0 0 .4rem; font-size: 1.05rem; }
   .proposal ul { margin: .3rem 0; padding-left: 1.2rem; }
-  .proposal .bad { color: #c33; }
-  .proposal .change { font-size: .85rem; opacity: .85; overflow-wrap: anywhere; }
-  .proposal .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .4rem; }
-  .proposal .actions small { opacity: .75; }
-  #links { padding: .4rem 1rem; font-size: .85rem; word-break: break-all; }
-  #join { padding: 2rem 1rem; }
-  #join[hidden] { display: none; }
-  #table { flex: 1; display: grid; grid-template-columns: 1fr 360px; min-height: 0; }
-  #main { position: relative; min-height: 0; overflow: hidden; }
+  .proposal .bad { color: var(--danger); }
+  .proposal .change { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+  .proposal .actions { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: .6rem; }
+  .proposal .actions small { color: var(--muted); }
+  .proposal table { border-collapse: collapse; font-size: .9rem; margin: .4rem 0; }
+  .proposal td, .proposal th { padding: .2rem .8rem .2rem 0; text-align: left; }
+  .proposal .faster { color: var(--ok); font-weight: 600; }
+
+  /* Joining */
+  #join { margin: auto; width: min(380px, calc(100% - 2rem)); padding: 2rem 0; display: grid; gap: 1rem; }
+  #join h1 { margin: 0; font-size: 1.8rem; }
+  #join p { margin: 0; color: var(--muted); }
+  #join label { display: grid; gap: .35rem; color: var(--muted); font-size: .9rem; }
+  #join input { font-size: 1.05rem; color: var(--text); }
+  #error { margin: 2rem auto; max-width: 480px; padding: 1rem; border-radius: var(--radius); background: var(--surface); }
+
+  /* The table: the map in the middle, panels in tabs at the side */
+  #table { flex: 1; display: grid; grid-template-columns: 1fr minmax(320px, 380px); min-height: 0; }
+  #table:has(#main:empty) { grid-template-columns: 1fr; }
+  #main { position: relative; min-height: 0; overflow: hidden; background: #0f141d; }
   #main:empty { display: none; }
-  #main:empty + #side { grid-column: 1 / -1; }
-  #side { overflow: auto; border-left: 1px solid #8884; }
+  #side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); }
+  #tabs { display: flex; gap: .25rem; padding: .4rem .5rem 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  #tabs button { position: relative; border: 0; border-radius: var(--radius) var(--radius) 0 0; background: transparent; color: var(--muted); padding: 0 .9rem; }
+  #tabs button[aria-selected="true"] { color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+  #tabs button.unread::after { content: ""; position: absolute; top: 8px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  #tabs .map-tab { display: none; }
+  #panels { flex: 1; min-height: 0; overflow: auto; }
   .panel.main { position: absolute; inset: 0; }
-  .panel.side { padding: .75rem; border-bottom: 1px solid #8884; }
+  .panel.side { padding: 1rem; }
+  .panel.side:not(.active) { display: none; }
+
+  /* Invite dialog */
+  dialog { width: min(560px, calc(100% - 2rem)); max-height: calc(100% - 2rem); box-sizing: border-box; padding: 1.4rem 1.5rem; border: 1px solid var(--line); border-radius: 14px; background: var(--chrome); color: var(--text); }
+  dialog::backdrop { background: rgb(5 8 14 / .7); }
+  dialog h2 { margin: 0; font-size: 1.4rem; }
+  dialog .head { display: flex; align-items: start; gap: 1rem; margin-bottom: .2rem; }
+  dialog .head button { margin-left: auto; }
+  #reach { border: 0; padding: 0; margin: 1rem 0; display: grid; gap: .5rem; }
+  #reach legend { padding: 0; margin-bottom: .5rem; font-weight: 600; }
+  #reach label { display: flex; align-items: start; gap: .7rem; padding: .7rem .8rem; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  #reach label:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #reach input { margin-top: .2rem; }
+  #reach b { display: block; }
+  #reach span span { color: var(--muted); font-size: .9rem; }
+  #tunnel-state { margin: 0 0 1rem; }
+  #tunnel-state:empty { display: none; }
+  #tunnel-state.need { padding: .6rem .8rem; border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 15%, var(--chrome)); border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); }
+  #links { display: grid; gap: .6rem; }
+  #links .link { display: grid; grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+  #links .link > span { color: var(--muted); font-size: .9rem; }
+  #links .link > div { display: flex; gap: .5rem; }
+  #links code { flex: 1; min-width: 0; display: block; line-height: calc(var(--tap) - 2px); box-sizing: border-box; min-height: var(--tap); padding: 0 .6rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--field); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  dialog .note { margin: 1rem 0 0; color: var(--muted); font-size: .9rem; }
+
+  /* Phones: the map fills the screen; panels open from the tab bar at the bottom, over the map. */
   @media (max-width: 760px) {
-    body { height: auto; }
-    #table { grid-template-columns: 1fr; grid-template-rows: 62vh auto; }
-    #side { border-left: 0; }
+    :root { --tap: 44px; }
+    body { height: 100dvh; }
+    #bar { min-height: 50px; gap: .6rem; padding: 0 .75rem; flex-wrap: nowrap; }
+    .brand, #net { display: none; }
+    #people { flex: 1; }
+    #table { grid-template-columns: 1fr; position: relative; }
+    #side { position: absolute; inset: 0; border: 0; pointer-events: none; }
+    #tabs { order: 2; pointer-events: auto; margin-top: auto; padding: 0 .25rem env(safe-area-inset-bottom); gap: 0; background: var(--chrome); border-top: 1px solid var(--line); border-bottom: 0; }
+    #tabs button { flex: 1; min-height: 54px; border-radius: 0; padding: 0 .4rem; }
+    #tabs button[aria-selected="true"] { box-shadow: inset 0 3px 0 var(--accent); }
+    #tabs .map-tab { display: block; }
+    #panels { order: 1; flex: none; max-height: 62%; pointer-events: auto; background: var(--chrome); border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgb(0 0 0 / .35); }
+    body:not([data-sheet]) #panels { display: none; }
+    #table:has(#main:empty) #side { position: static; }
+    #table:has(#main:empty) #panels { display: block; max-height: none; flex: 1; border-radius: 0; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #panels { transition: transform .15s ease-out; }
   }
 </style>
-<header><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span><button id="export" hidden title="Oyunu, başka bir kurulumda açmak için tek bir dosyaya kaydeder. Dosyada gizli bilgiler de var: oyunculara verme.">Dışa aktar</button></header>
+<header id="bar">
+  <span class="brand">Theseus</span>
+  <span id="who"><strong id="me">…</strong><span id="conn" data-ok="0">bağlanıyor</span></span>
+  <ul id="people" aria-label="Masadakiler"></ul>
+  <div class="actions">
+    <span id="net" hidden></span>
+    <button id="invite" class="primary" hidden>Oyuncu davet et</button>
+    <button id="export" hidden title="Oyunu, başka bir kurulumda açmak için tek bir dosyaya kaydeder. Dosyada gizli bilgiler de var: oyunculara verme.">Dışa aktar</button>
+  </div>
+</header>
 <div id="notices"></div>
 <div id="proposals"></div>
 <div id="installs"></div>
 <div id="fusions"></div>
-<div id="links"></div>
 <form id="join" hidden>
-  <label>Adın: <input id="name" maxlength="40" required autocomplete="nickname"></label>
-  <button>Katıl</button>
+  <h1>Masaya katıl</h1>
+  <p>Masada görünecek adını yaz.</p>
+  <label>Adın<input id="name" maxlength="40" required autocomplete="nickname"></label>
+  <button class="primary">Katıl</button>
 </form>
 <p id="error" hidden></p>
-<div id="table"><main id="main"></main><aside id="side"></aside></div>
+<div id="table"><main id="main"></main><aside id="side"><nav id="tabs" role="tablist" aria-label="Paneller"><button class="map-tab" role="tab" data-tab="">Harita</button></nav><div id="panels"></div></aside></div>
+<dialog id="invite-dlg" aria-labelledby="invite-title">
+  <div class="head">
+    <div>
+      <h2 id="invite-title">Oyuncuları davet et</h2>
+      <p class="muted" style="margin:.3rem 0 0">Linki oyunculara gönder. Adlarını yazıp katılırlar; hesap gerekmez.</p>
+    </div>
+    <button class="quiet" id="invite-close" aria-label="Kapat">✕</button>
+  </div>
+  <fieldset id="reach" hidden>
+    <legend>Oyuncular nereden katılacak?</legend>
+    <label><input type="radio" name="reach" value="off"><span><b>Aynı ağdan</b><span>Aynı evde, aynı Wi-Fi'da. Dışarıdan kimse ulaşamaz.</span></span></label>
+    <label><input type="radio" name="reach" value="quick"><span><b>İnternetten, geçici adresle</b><span>Kurulum gerekmez (bu bilgisayarda cloudflared olmalı). Adres her açılışta değişir; linki her oturumda yeniden gönderirsin.</span></span></label>
+    <label><input type="radio" name="reach" value="tailscale"><span><b>İnternetten, kalıcı adresle</b><span>Tailscale ile. Adres hep aynı; oyuncuların telefona kurduğu uygulama her oturumda çalışır. Bu bilgisayarda Tailscale kurulu ve oturum açık olmalı.</span></span></label>
+  </fieldset>
+  <div id="tunnel-state" role="status"></div>
+  <div id="links"></div>
+  <p class="note">Masayı kapattığında internetten erişim de kapanır. GM linkini kimseyle paylaşma.</p>
+</dialog>
 <script type="module" src="/client.js"></script>
 </html>

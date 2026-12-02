@@ -43,8 +43,9 @@ try {
   await bora.goto(links.join);
   await bora.fill('#name', 'Bora'); await bora.click('#join button');
   await bora.waitForSelector('#conn[data-ok="1"]', { timeout: 20000 });
+  await bora.evaluate(() => (window as any).theseus.show('dice'));
   await bora.locator('[data-ext="dice"] input[name=expr]').fill('2d6');
-  await bora.locator('[data-ext="dice"] button').tap();
+  await bora.locator('[data-ext="dice"] button[name=roll]').tap();
   await gm.waitForFunction(() => /Bora: 2d6/.test(document.querySelector('[data-ext="dice"] ol')?.textContent ?? ''), null, { timeout: 10000 });
   step('Oyuncu telefondan katıldı, zar attı; GM gördü');
   const png = await gm.evaluate(async () => {
@@ -65,6 +66,7 @@ try {
   });
   assert.ok(tiles.every(s => s === 200));
   step(`GM ${(png.length / 1e6).toFixed(1)} MB harita yükledi; oyuncu ${tiles.length} karonun hepsini tünelden aldı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`);
+  await gm.evaluate(() => (window as any).theseus.show('fog'));
   await gm.locator('[data-ext="fog"] input[name=on]').check();
   await bora.waitForFunction(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length === 0, null, { timeout: 10000 });
   step('GM sisi açtı; oyuncunun karoları kalktı');
@@ -73,7 +75,7 @@ try {
   for (let i = 0; i < 5; i++) {
     const s = Date.now();
     await bora.locator('[data-ext="dice"] input[name=expr]').fill(`1d${4 + i}`);
-    await bora.locator('[data-ext="dice"] button').tap();
+    await bora.locator('[data-ext="dice"] button[name=roll]').tap();
     await gm.waitForFunction(n => (document.querySelector('[data-ext="dice"] ol')?.textContent ?? '').includes(`Bora: 1d${n}`), 4 + i, { timeout: 10000 });
     rtts.push(Date.now() - s);
   }

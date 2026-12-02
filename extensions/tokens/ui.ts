@@ -9,23 +9,27 @@ const Z = 10; // tokens' layer on the map
 const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) => {
   el.innerHTML = `
     <style>
-      .tokens form { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; }
-      .tokens input[name=name] { width: 8rem; }
-      .tokens ul { list-style: none; padding: 0; margin: .5rem 0 0; }
-      .tokens li { display: flex; gap: .4rem; align-items: center; padding: .2rem 0; }
-      .tokens .dot { width: .9rem; height: .9rem; border-radius: 50%; display: inline-block; }
-      .tokens .err { color: #c33; min-height: 1.2em; }
-      .tokens li button { margin-left: auto; }
+      .tokens { display: grid; gap: .75rem; }
+      .tokens form { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+      .tokens form .row { grid-column: 1 / -1; justify-content: space-between; }
+      .tokens ul { list-style: none; padding: 0; margin: 0; display: grid; gap: .3rem; }
+      .tokens li { display: flex; gap: .5rem; align-items: center; padding: .3rem .3rem .3rem .6rem; border-radius: var(--radius, 8px); background: var(--surface, #8881); }
+      .tokens li .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .tokens li.hidden .name { color: var(--danger, #c33); }
+      .tokens .dot { width: 1rem; height: 1rem; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px #fff6; }
+      .tokens li button { min-height: 34px; padding: 0 .6rem; font-size: .9rem; }
+      .tokens li.empty { background: none; display: block; }
     </style>
     <div class="tokens">
-      <strong>Tokenlar</strong>
       <form>
-        <input name="name" placeholder="ad" aria-label="Token adı" maxlength="40">
+        <input name="name" placeholder="Ad (ör. Goblin)" aria-label="Token adı" maxlength="40" autocomplete="off">
         <input name="color" type="color" value="#3b82f6" aria-label="Renk">
-        <label class="gm-only" hidden><input name="hidden" type="checkbox"> gizli</label>
-        <button>Ekle</button>
+        <div class="row">
+          <label class="gm-only" hidden><input name="hidden" type="checkbox"> oyunculardan gizle</label>
+          <button class="primary" style="margin-left:auto">Ekle</button>
+        </div>
       </form>
-      <div class="err"></div>
+      <div class="err" role="alert"></div>
       <ul></ul>
     </div>`;
   const form = el.querySelector('form')!, list = el.querySelector('ul')!, err = el.querySelector<HTMLElement>('.err')!;
@@ -40,10 +44,13 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
     tokens = s.tokens ?? {};
     gmOnly.hidden = me.role !== 'gm';
     for (const [id, d] of dragging) if (d.pointer < 0 && tokens[id] && tokens[id].x === d.x && tokens[id].y === d.y) dragging.delete(id);
-    list.replaceChildren(...Object.entries(tokens).sort((a, b) => a[1].name.localeCompare(b[1].name)).map(([id, t]) => {
+    if (!Object.keys(tokens).length) list.innerHTML = `<li class="empty">Haritada token yok. ${me.role === 'gm' ? 'Eklediğin token haritanın ortasına konur; sonra sürükleyip yerine taşırsın.' : 'Kendi karakterini ekleyip haritada taşıyabilirsin.'}</li>`;
+    else list.replaceChildren(...Object.entries(tokens).sort((a, b) => a[1].name.localeCompare(b[1].name, 'tr')).map(([id, t]) => {
       const li = document.createElement('li');
+      if (t.hidden) li.className = 'hidden';
       const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = t.color;
-      li.append(dot, t.name + (t.hidden ? ' (gizli)' : ''));
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = t.name + (t.hidden ? ' (gizli)' : '');
+      li.append(dot, name);
       if (me.role === 'gm') {
         const h = document.createElement('button'); h.textContent = t.hidden ? 'göster' : 'gizle';
         h.onclick = () => table.command('setHidden', { id, hidden: !t.hidden }).then(say);

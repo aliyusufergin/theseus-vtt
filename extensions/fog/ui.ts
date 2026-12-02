@@ -7,20 +7,24 @@ import type { FogState, FogTile } from './rules.ts';
 const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?: Record<string, FogTile> }>) => {
   el.innerHTML = `
     <style>
-      .fog .row { display: flex; gap: .4rem; flex-wrap: wrap; align-items: center; margin-top: .3rem; }
-      .fog button[aria-pressed=true] { outline: 2px solid #3b82f6; }
-      .fog .err { color: #c33; min-height: 1.2em; }
+      .fog { display: grid; gap: .8rem; }
+      .fog .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
+      .fog .tools button { padding: 0 .4rem; }
+      .fog .all { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+      .fog p { margin: 0; font-size: .9rem; }
     </style>
     <div class="fog">
-      <strong>Sis</strong>
-      <div class="row">
-        <label><input type="checkbox" name="on"> açık</label>
-        <button name="tool" value="" aria-pressed="true">kaydır</button>
-        <button name="tool" value="show">alan aç</button>
-        <button name="tool" value="hide">alan kapat</button>
+      <label><input type="checkbox" name="on"> Sis açık: oyuncular yalnız açtığın yerleri görür</label>
+      <div>
+        <div class="tools" role="group" aria-label="Haritada sürükleyince">
+          <button name="tool" value="" aria-pressed="true">Taşı</button>
+          <button name="tool" value="show">Alan aç</button>
+          <button name="tool" value="hide">Alan kapat</button>
+        </div>
+        <p class="muted tip"></p>
       </div>
-      <div class="row"><button name="allShow">hepsini aç</button><button name="allHide">hepsini kapat</button></div>
-      <div class="err"></div>
+      <div class="all"><button name="allShow">Hepsini aç</button><button name="allHide">Hepsini kapat</button></div>
+      <div class="err" role="alert"></div>
     </div>`;
   const on = el.querySelector<HTMLInputElement>('input[name=on]')!, err = el.querySelector<HTMLElement>('.err')!;
   const toolButtons = [...el.querySelectorAll<HTMLButtonElement>('button[name=tool]')];
@@ -37,7 +41,11 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
     map?.redraw();
   });
   on.onchange = () => table.command('enable', { on: on.checked }).then(say);
-  for (const b of toolButtons) b.onclick = () => { tool = b.value; for (const o of toolButtons) o.setAttribute('aria-pressed', String(o === b)); };
+  const tip = el.querySelector<HTMLElement>('.tip')!;
+  const tips: Record<string, string> = { '': 'Haritada sürükleyince tokenları taşır, haritayı kaydırırsın.', show: 'Haritada sürükleyerek bir alanı oyunculara aç.', hide: 'Haritada sürükleyerek bir alanı yeniden sisle kapat.' };
+  const pick = (b: HTMLButtonElement) => { tool = b.value; tip.textContent = tips[tool]; for (const o of toolButtons) o.setAttribute('aria-pressed', String(o === b)); };
+  for (const b of toolButtons) b.onclick = () => pick(b);
+  pick(toolButtons[0]);
   el.querySelector<HTMLButtonElement>('button[name=allShow]')!.onclick = () => table.command('all', { show: true }).then(say);
   el.querySelector<HTMLButtonElement>('button[name=allHide]')!.onclick = () => table.command('all', { show: false }).then(say);
 

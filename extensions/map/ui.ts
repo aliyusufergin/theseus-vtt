@@ -75,15 +75,32 @@ export interface MapApi {
 
 const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: Record<string, MapTile> }>) => {
   el.innerHTML = `
-    <canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block;background:#222"></canvas>
-    <div class="tools" style="position:absolute;top:.5rem;left:.5rem;display:none;flex-wrap:wrap;gap:.5rem;align-items:center;background:#000a;color:#fff;padding:.3rem .5rem;border-radius:6px;font-size:.85rem" hidden>
-      <label>Harita: <input type="file" name="map" accept="image/png,image/jpeg,image/webp"></label>
-      <label>Izgara <input type="number" name="grid" min="0" max="1000" step="1" style="width:4.5rem"> px</label>
-      <span class="msg"></span>
+    <style>
+      .map-tools { position: absolute; top: .6rem; left: .6rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .4rem; border-radius: 10px; background: color-mix(in srgb, var(--chrome, #1b2433) 92%, transparent); border: 1px solid var(--line, #444); }
+      .map-tools label.file { display: inline-flex; align-items: center; min-height: var(--tap, 40px); padding: 0 .9rem; border: 1px solid var(--line, #444); border-radius: var(--radius, 8px); background: var(--raised, #333); cursor: pointer; }
+      .map-tools label.file:focus-within { outline: 2px solid var(--accent, #36f); outline-offset: 2px; }
+      .map-tools input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+      .map-tools .grid { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted, #aaa); }
+      .map-tools input[name=grid] { width: 4.5rem; }
+      .map-tools .msg:empty { display: none; }
+      .map-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; pointer-events: none; }
+      .map-empty > div { max-width: 26rem; display: grid; gap: .6rem; justify-items: center; }
+      .map-empty b { font-size: 1.25rem; }
+      .map-empty span { color: var(--muted, #aaa); }
+      .map-empty .drop { pointer-events: auto; padding: 2rem 1.5rem; border: 2px dashed var(--line, #555); border-radius: 14px; }
+      .map-empty .drop.over, .map-drop-over { border-color: var(--accent, #36f) !important; }
+    </style>
+    <canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block"></canvas>
+    <div class="map-empty" hidden><div></div></div>
+    <div class="map-tools" hidden>
+      <label class="file">Harita yükle<input type="file" name="map" accept="image/png,image/jpeg,image/webp"></label>
+      <label class="grid">Izgara <input type="number" name="grid" min="0" max="1000" step="1" aria-label="Izgara kare boyutu (piksel)"> px</label>
+      <span class="msg" role="status"></span>
     </div>`;
   const canvas = el.querySelector('canvas')!, g = canvas.getContext('2d')!;
-  const tools = el.querySelector<HTMLElement>('.tools')!, msg = tools.querySelector<HTMLElement>('.msg')!;
+  const tools = el.querySelector<HTMLElement>('.map-tools')!, msg = tools.querySelector<HTMLElement>('.msg')!;
   const fileInput = tools.querySelector<HTMLInputElement>('input[name=map]')!, gridInput = tools.querySelector<HTMLInputElement>('input[name=grid]')!;
+  const empty = el.querySelector<HTMLElement>('.map-empty')!;
 
   let scene: Scene | undefined, fitted = false, rev = '', disposed = false;
   const tiles = tileCache(table, () => redraw(), () => disposed);
@@ -156,24 +173,42 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
   resize.observe(canvas);
 
   table.onState(async (s, me) => {
-    tools.style.display = me.role === 'gm' ? 'flex' : 'none';
+    tools.hidden = me.role !== 'gm';
     scene = s.scene?.current;
+    // An empty table says what to do first.
+    empty.hidden = !!scene;
+    if (!scene) empty.firstElementChild!.innerHTML = me.role === 'gm'
+      ? '<div class="drop"><b>Harita görselini buraya bırak</b><br><span>ya da sol üstteki Harita yükle ile seç. PNG, JPEG ya da WebP; büyük haritalar da olur.</span></div>'
+      : '<b>Henüz harita yok</b><span>GM bir harita açınca burada görünecek.</span>';
     if (document.activeElement !== gridInput) gridInput.value = String(scene?.grid ?? 0);
     if (scene && scene.rev !== rev) { rev = scene.rev; fit(); }
     tiles.set(s.tiles ?? {});
     redraw();
   });
 
-  // GM tools
-  fileInput.onchange = async () => {
-    const f = fileInput.files?.[0];
-    if (!f) return;
-    msg.textContent = 'yükleniyor…';
+  // GM tools: choose a file, or drop one on the map.
+  async function upload(f: File) {
+    msg.textContent = 'Harita yükleniyor…';
     try {
       const asset = await table.upload(f);
       const r = await table.command('setMap', { asset });
       msg.textContent = r.ok ? '' : r.error ?? '';
     } catch (e) { msg.textContent = String((e as Error).message ?? e); }
+  }
+  el.addEventListener('dragover', e => { if (table.me?.role !== 'gm' || !e.dataTransfer?.types.includes('Files')) return; e.preventDefault(); el.classList.add('map-drop-over'); empty.querySelector('.drop')?.classList.add('over'); });
+  el.addEventListener('dragleave', () => { el.classList.remove('map-drop-over'); empty.querySelector('.drop')?.classList.remove('over'); });
+  el.addEventListener('drop', e => {
+    el.classList.remove('map-drop-over');
+    const f = e.dataTransfer?.files?.[0];
+    if (table.me?.role !== 'gm' || !f) return;
+    e.preventDefault();
+    if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { msg.textContent = 'Harita PNG, JPEG ya da WebP olmalı.'; return; }
+    void upload(f);
+  });
+  fileInput.onchange = async () => {
+    const f = fileInput.files?.[0];
+    if (!f) return;
+    await upload(f);
     fileInput.value = '';
   };
   gridInput.onchange = async () => {

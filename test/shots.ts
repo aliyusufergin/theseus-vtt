@@ -69,6 +69,7 @@ try {
   await run(gmUser, 'dice', 'roll', { expr: '2d6', label: 'orkun gizlenmesi', hidden: true });
   await run(ayse, 'dice', 'roll', { expr: '1d8+2', label: 'kılıç' });
 
+  await gm.evaluate(() => (window as any).theseus.show('dice'));
   await gm.waitForTimeout(1200); await phone.waitForTimeout(1200);
   const shrink = async (file: string, buf: Buffer, width: number) => { await sharp(buf).resize({ width }).png({ palette: true, quality: 90 }).toFile(join(out, file)); };
   await shrink('gm.png', await gm.screenshot(), 1600);

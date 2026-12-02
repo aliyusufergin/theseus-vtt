@@ -65,8 +65,9 @@ test('a build whose core lets everyone see everything fails', async () => {
 });
 
 test('a build with another version of an extension is refused', async () => {
-  const r = await check(copy(d => patch(join(d, 'extensions', 'chat', 'manifest.json'), '"version": "0.1.0"', '"version": "0.1.1"')));
-  assert.ok(r.problems.some(p => /chat: masada 0\.1\.0, sürümde 0\.1\.1/.test(p)), JSON.stringify(r.problems));
+  const v = JSON.parse(readFileSync('extensions/chat/manifest.json', 'utf8')).version as string;
+  const r = await check(copy(d => patch(join(d, 'extensions', 'chat', 'manifest.json'), `"version": "${v}"`, '"version": "9.9.9"')));
+  assert.ok(r.problems.some(p => p.includes(`chat: masada ${v}, sürümde 9.9.9`)), JSON.stringify(r.problems));
   assert.equal(r.code, 1);
 });
 });

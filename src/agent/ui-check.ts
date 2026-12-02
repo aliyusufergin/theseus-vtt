@@ -83,6 +83,8 @@ export class UiCheck {
         setTimeout(() => clearInterval(poll), 5100);
       }), ext);
       if (mounted === 'slow') note('arayüz 5 saniyede açılmadı');
+      // Side panels sit in tabs: bring this one into view (on a phone, over the map).
+      await page.evaluate(n => (window as any).theseus.show?.(n), ext);
       await page.waitForTimeout(400);
       const seen = await page.evaluate(n => {
         const el = document.querySelector(`[data-ext="${n}"]`) as HTMLElement | null;

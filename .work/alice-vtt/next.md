@@ -1,13 +1,12 @@
 ## Facts
 
-- `v0.2.0` kullanıcının onayıyla yayınlandı (kalıcı adres dahil). Sonraki sürüm etiketi yine ayrı izin ister.
-- Kullanıcı arayüzü oynanabilir bulmadı; hedef "gösterişli bir ürün" (Done means 12, rota 1). Bugünkü arayüz: tarayıcının çıplak kontrolleri, İngilizce "Choose File", yan sütunda alt alta yığılı paneller (`docs/images/gm.png`). İnternetten açma seçimi yalnız uygulamanın menüsünde (macOS'ta üst çubukta) ve kullanıcı bulamadı.
-- Eklenti API'si (`src/core/ui-api.ts`, `slot: side|main`) bozulmamalı; eklenti panelleri ortak görünümü kendiliğinden almalı (ör. ortak CSS, panel çerçevesi masadan).
-- Testlerin seçicileri (`[data-ext="dice"] input[name=expr]` vb.) e2e, bench, tunnel-check ve masaüstü testinde kullanılıyor; tasarım değişince birlikte güncellenir.
-- Telefon kare hızı ölçümü (`npm run bench -- --android`) yeni arayüzde yeniden alınmalı.
-
-- Görsel yön taslağı kullanıcıya gösterildi (Claude'daki özel bir tasarım sayfası; 6 ekran): "Knossos gecesi" — koyu lacivert zemin (#16213A, harita #0D1424), safran vurgu (#E8AE3C), fresk kırmızısı gizli şeyler için (#B23A2A/#F08A72), lacivert-mavi fısıltı (#5B8DEF); yazı Alegreya Sans, başlık ve zar sonuçları Marcellus (fontlar pakete gömülmeli, masa internetsiz de çalışıyor). Yerleşim: üst çubuk (masadakiler, bağlantı durumu, "Oyuncu davet et"), harita tüm alan, sol üstte harita araçları (kaydır, sis aç/kapat, harita, ızgara), sağda sekmeli panel (Sohbet, Zar, Tokenlar, eklentiler); davet penceresinde üç seçenek (aynı ağ, geçici, kalıcı) ve karekod; boş masada adım adım başlangıç; telefonda alt sekme çubuğu ve alttan açılan sayfalar. Kullanıcının onayı bekleniyor.
+- `v0.2.0` kullanıcının onayıyla yayınlandı. Sonraki sürüm etiketi yine ayrı izin ister.
+- Tema (renk/yazı kimliği) bekliyor: kullanıcı onu daha yeni bir modelle yapacak. Renkler `src/client/index.html`'deki CSS değişkenlerinde; tema yalnız onları (ve yazı tipini) değiştirmeli. Beş görsel yön Claude'daki özel tasarım sayfasında.
+- Düzen bitti ve commit'lendi: sağda sekmeler (manifest `title`, okunmamış noktası), telefonda alt sekme çubuğu ve haritanın üstünde açılan panel, üst çubukta masadakiler/bağlı olanlar, "Oyuncu davet et" penceresinde linkler ve internet seçimi (aynı ağ / geçici / kalıcı; `npm start` masasında ve hızlandırılmış sürümde de), boş haritada yol gösterme ve sürükle-bırak, tek dokunuşla zar, toparlanmış paneller. Testler panelleri `theseus.show(ad)` ile açıyor (ui-check de).
+- Doğrulandı: typecheck, `npm test` 44/44, `ext test` 8/8 (görüntülere bakıldı), e2e, masaüstü testi, bench "gerileme yok" (telefon sürükleme p95 7,0 ms, kayıt 5,1 ms; eşik içinde), README görüntüleri yenilendi. Bağımsız kontrol: sızıntı yok; değişen eklentinin paneli boş kalıyordu, düzeltildi.
+- e2e'deki "4321" (canavar canı) kontrolü bir kez rastgele bir kimlik ya da zaman damgasındaki rakamlarla düştü; artık yalnız tek başına sayı olarak arıyor.
+- Bilinen küçük şeyler (düzeltilmedi): bilgisayar uygulamasında davet penceresinden seçilen tünelde eksik bir şey varsa uygulamanın kendi uyarı kutusu da çıkabiliyor (iki uyarı); gizli sekmedeki üçüncü taraf paneller açılana kadar 0×0 ölçülür; panelini boş bırakan (gizlemeyen) eklentinin sekmesi kalır.
 
 ## Proposal
 
-Önce görsel yönü kullanıcıya göster (bir iki ekran taslağı: GM masası, telefon), onay gelince GM ekranından başlayıp uygula. İnternetten açma seçimini masanın kendi ekranına taşımak bu işin parçası.
+Kullanıcıya göster (kilometre taşı: arayüz). Uygulamayı kaynaktan (`npm run desktop`) ya da `npm start` ile açıp bakmasını iste; yorumuna göre düzelt. Yeni sürüm etiketi ve tema ayrı karar.

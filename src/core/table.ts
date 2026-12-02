@@ -384,9 +384,9 @@ export class Table {
     });
   }
 
-  uis(): { name: string; v: string; slot: 'main' | 'side'; ui: string }[] {
+  uis(): { name: string; v: string; slot: 'main' | 'side'; title?: string; ui: string }[] {
     return [...this.exts.values()].filter(l => l.source.ui !== undefined && !l.failed)
-      .map(l => ({ name: l.source.manifest.name, v: this.state.installed[l.source.manifest.name], slot: l.source.manifest.slot === 'main' ? 'main' : 'side', ui: l.source.ui! }));
+      .map(l => ({ name: l.source.manifest.name, v: this.state.installed[l.source.manifest.name], slot: l.source.manifest.slot === 'main' ? 'main' : 'side', title: typeof l.source.manifest.title === 'string' ? l.source.manifest.title : undefined, ui: l.source.ui! }));
   }
 
   /**

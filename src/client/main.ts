@@ -22,7 +22,7 @@ let uiKey = '', nextCid = 1;
 type Result = { ok: boolean; error?: string };
 const pending = new Map<number, (r: Result) => void>();
 
-let users: User[] = [];
+let users: User[] = [], online = new Set<string>();
 
 /**
  * An extension's UI module: `export default function mount(el, table) { … }`. It may return a
@@ -77,13 +77,14 @@ function onMessage(sock: WebSocket, m: any) {
   }
   if (m.t === 'join-error') { showError(m.error); return; }
   if (m.t === 'welcome') {
-    retries = 0; me = m.me; state = m.state; users = m.users ?? [];
+    retries = 0; me = m.me; state = m.state; users = m.users ?? []; online = new Set(m.online ?? []); rememberIds();
     if (m.token) localStorage.setItem(TOKEN, m.token);
     if (me!.role === 'player' && joinKey) { localStorage.setItem(JOIN, joinKey); appLink(joinKey); }
     $('join').hidden = true; $('error').hidden = true;
     $('me').textContent = `${me!.name} (${me!.role === 'gm' ? 'GM' : 'oyuncu'})`;
     setConn(true, 'bağlı');
-    $('export').hidden = me!.role !== 'gm';
+    $('export').hidden = $('invite').hidden = me!.role !== 'gm';
+    showPeople();
     if (m.links) showLinks(m.links);
     showInstalls(m.installs ?? []);
     $('notices').replaceChildren(); // what still holds comes again just below
@@ -102,6 +103,11 @@ function onMessage(sock: WebSocket, m: any) {
       touched.add(op.ext);
     }
     for (const ext of touched) postState(ext);
+    // Something new arrived in a panel not in view (a message, a roll): its tab says so.
+    for (const op of m.ops as ClientOp[]) {
+      const k = op.ext + '\0' + op.coll + '\0' + op.id;
+      if (op.op === 'put' && !seenIds.has(k)) { seenIds.add(k); markUnread(op.ext); }
+    }
     return;
   }
   if (m.t === 'ack') { const p = pending.get(m.cid); if (p) { pending.delete(m.cid); p(m.ok ? { ok: true } : { ok: false, error: m.error }); } return; }
@@ -112,18 +118,59 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'proposal-result') { if (!m.ok) notice({ name: 'öneri', reason: m.error }); return; }
   if (m.t === 'links') return showLinks(m.links);
   if (m.t === 'fusions') return showFusions(m);
-  if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
+  if (m.t === 'users') { users = m.users; online = new Set(m.online ?? []); showPeople(); for (const ext of panels.keys()) postState(ext); }
 }
 
+// GM: who is at the table, and the invite dialog: how players reach the table, and the player links.
+function showPeople() {
+  const list = [...users].sort((a, b) => (a.role === 'gm' ? -1 : b.role === 'gm' ? 1 : a.name.localeCompare(b.name, 'tr')));
+  $('people').replaceChildren(...list.map(u => {
+    const li = document.createElement('li');
+    const on = online.has(u.id);
+    li.className = (u.role === 'gm' ? 'gm ' : '') + (on ? '' : 'off ') + (u.id === me?.id ? 'me' : '');
+    li.title = on ? 'bağlı' : 'bağlı değil';
+    const dot = document.createElement('span'); dot.className = 'dot'; dot.textContent = u.name.slice(0, 1).toLocaleUpperCase('tr');
+    li.append(dot, (u.role === 'gm' ? 'GM' : u.name) + (u.id === me?.id ? ' (sen)' : ''));
+    return li;
+  }));
+}
+
+type TunnelState = { kind?: 'quick' | 'tailscale'; on: boolean; url?: string; need?: { text: string; url?: string }; can?: boolean };
+const dlg = $<HTMLDialogElement>('invite-dlg');
+$('invite').onclick = () => dlg.showModal();
+$('invite-close').onclick = () => dlg.close();
+dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); }); // a click on the backdrop
+for (const r of dlg.querySelectorAll<HTMLInputElement>('input[name=reach]')) r.onchange = () => ws?.send(JSON.stringify({ t: 'tunnel', kind: r.value }));
+
 /** GM: the player link at each address players can reach (the tunnel, the local network), or this page's own. */
-function showLinks(l: { join: string; bases?: string[] }) {
+function showLinks(l: { join: string; bases?: string[]; tunnel?: TunnelState }) {
+  const t = l.tunnel;
+  $('reach').hidden = !t?.can;
+  if (t) {
+    const want = t.on ? t.kind! : 'off';
+    for (const r of dlg.querySelectorAll<HTMLInputElement>('input[name=reach]')) r.checked = r.value === want;
+    const st = $('tunnel-state');
+    st.className = t.need ? 'need' : '';
+    st.replaceChildren();
+    if (t.need) {
+      st.append(t.need.text);
+      if (t.need.url) { const b = document.createElement('button'); b.textContent = 'Gereken sayfayı aç'; b.style.marginLeft = '.5rem'; b.onclick = () => window.open(t.need!.url, '_blank', 'noopener'); st.append(' ', b); }
+    } else if (t.on && !t.url) st.append('İnternet adresi açılıyor…');
+    const net = $('net');
+    net.hidden = !t.on;
+    net.dataset.on = t.url ? '1' : '0';
+    net.textContent = !t.on ? '' : t.url ? `İnternetten açık · ${t.kind === 'tailscale' ? 'kalıcı adres' : 'geçici adres'}` : t.need ? 'İnternet: izin bekliyor' : 'İnternet açılıyor…';
+  }
   const bases = l.bases?.length ? l.bases : [location.origin + location.pathname];
   $('links').replaceChildren(...bases.map(b => {
     const row = document.createElement('div'), url = b + l.join;
-    const label = /trycloudflare\.com/.test(b) ? 'internetten' : /^http:\/\/(localhost|127\.)/.test(b) ? 'bu bilgisayardan' : 'aynı ağdan';
-    const copy = document.createElement('button'); copy.textContent = 'Kopyala';
+    row.className = 'link';
+    const label = /^https:/.test(b) ? 'İnternetten katılanlar için' : /^http:\/\/(localhost|127\.)/.test(b) ? 'Bu bilgisayardan' : 'Aynı ağdakiler için';
+    const copy = document.createElement('button'); copy.textContent = 'Kopyala'; copy.className = 'primary';
     copy.onclick = () => navigator.clipboard.writeText(url).then(() => { copy.textContent = 'Kopyalandı'; setTimeout(() => (copy.textContent = 'Kopyala'), 1500); }, () => prompt('Oyuncu linki:', url));
-    row.append(`Oyuncu linki (${label}): `, Object.assign(document.createElement('code'), { textContent: url }), ' ', copy);
+    const line = document.createElement('div');
+    line.append(Object.assign(document.createElement('code'), { textContent: url, title: url }), copy);
+    row.append(Object.assign(document.createElement('span'), { textContent: label }), line);
     return row;
   }));
 }
@@ -313,7 +360,39 @@ function describe(c: Change, names: Record<string, string>) {
   return `${what} · ${c.ext} › ${c.coll}${who} · ${text.length > 200 ? text.slice(0, 199) + '…' : text}`;
 }
 
-function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side' }[]) {
+// Side panels sit in tabs, one in view at a time; on a phone the map is a tab too, and a panel opens over it.
+const ORDER = ['chat', 'dice', 'tokens', 'fog'];
+const phone = matchMedia('(max-width: 760px)');
+let active = '';
+function tabOf(ext: string) { return document.querySelector<HTMLButtonElement>(`#tabs button[data-tab="${CSS.escape(ext)}"]`); }
+function show(ext: string) {
+  if (ext && !panels.has(ext)) return;
+  // The map is always in view behind the tabs; a panel with nothing for this user (fog, for a player) has no tab.
+  if (panels.get(ext)?.slot === 'main' || tabOf(ext)?.hidden) ext = '';
+  active = ext;
+  for (const [name, p] of panels) if (p.slot === 'side') p.el.classList.toggle('active', name === ext);
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === ext));
+  tabOf(ext)?.classList.remove('unread');
+  if (ext) document.body.dataset.sheet = ext; else delete document.body.dataset.sheet;
+}
+/** Keeps the current tab, or picks a visible one when it went away (or there is none yet on a computer). */
+function settle() {
+  const visible = [...document.querySelectorAll<HTMLButtonElement>('#tabs button[data-tab]:not([hidden])')].map(b => b.dataset.tab!).filter(Boolean);
+  // Shown again even when unchanged: a replaced extension's panel and tab are new elements.
+  if (active && visible.includes(active)) show(active);
+  else show(phone.matches ? '' : visible[0] ?? ''); // on a phone, the map
+}
+document.querySelector<HTMLButtonElement>('#tabs .map-tab')!.onclick = () => show('');
+phone.addEventListener('change', settle);
+function markUnread(ext: string) {
+  const p = panels.get(ext);
+  if (p?.slot === 'side' && ext !== active) tabOf(ext)?.classList.add('unread');
+}
+// Ids already seen, so an update (a token moved) is not news but a new record (a message) is.
+const seenIds = new Set<string>();
+function rememberIds() { for (const [e, cs] of Object.entries(state)) for (const [c, rs] of Object.entries(cs)) for (const i of Object.keys(rs)) seenIds.add(e + '\0' + c + '\0' + i); }
+
+function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side'; title?: string }[]) {
   const key = JSON.stringify(exts);
   if (key === uiKey) return;
   uiKey = key;
@@ -322,13 +401,25 @@ function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side' }[])
     const e = exts.find(e => e.name === name);
     if (e && p.v === e.v && p.slot === e.slot) continue;
     try { p.cleanup?.(); } catch (err) { console.error(err); }
-    p.el.remove(); panels.delete(name);
+    p.el.remove(); tabOf(name)?.remove(); panels.delete(name);
   }
+  rememberIds();
   for (const e of exts) {
     if (panels.has(e.name)) continue;
     const el = document.createElement('section');
     el.className = 'panel ' + e.slot; el.dataset.ext = e.name;
-    $(e.slot).append(el);
+    if (e.slot === 'main') $('main').append(el);
+    else {
+      $('panels').append(el);
+      const tab = document.createElement('button');
+      tab.setAttribute('role', 'tab'); tab.dataset.tab = e.name; tab.textContent = e.title ?? e.name;
+      tab.onclick = () => show(phone.matches && active === e.name ? '' : e.name);
+      const rank = (n: string) => { const i = ORDER.indexOf(n); return i < 0 ? ORDER.length : i; };
+      const after = [...document.querySelectorAll<HTMLButtonElement>('#tabs button[data-tab]')].find(b => b.dataset.tab && rank(b.dataset.tab) > rank(e.name));
+      $('tabs').insertBefore(tab, after ?? null);
+      // A panel that hides itself (the fog tools, for players) takes its tab with it.
+      new MutationObserver(() => { tab.hidden = el.style.display === 'none' || el.hidden; settle(); }).observe(el, { attributes: true, attributeFilter: ['style', 'hidden'] });
+    }
     let ready!: (api: unknown) => void;
     const apiPromise = new Promise<unknown>(r => (ready = r));
     const panel: Panel = { el, v: e.v, slot: e.slot, listeners: [], ready, apiPromise };
@@ -360,6 +451,7 @@ function mountPanels(exts: { name: string; v: string; slot: 'main' | 'side' }[])
       })
       .catch(err => { console.error(err); el.textContent = `"${e.name}" arayüzü yüklenemedi: ${err}`; });
   }
+  settle();
 }
 
 function postState(ext: string) {
@@ -387,6 +479,7 @@ setInterval(() => {
 }, 5000);
 
 // For tests and debugging: the current projection.
-(window as any).theseus = { get state() { return state; }, get me() { return me; }, use: (name: string) => panels.get(name)?.apiPromise };
+// show(name): bring an extension's panel into view (checks look at each panel this way).
+(window as any).theseus = { get state() { return state; }, get me() { return me; }, use: (name: string) => panels.get(name)?.apiPromise, show };
 
 connect();

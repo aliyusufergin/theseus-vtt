@@ -82,13 +82,16 @@ async function open(ctx: BrowserContext, hash: string, name?: string): Promise<P
   await p.waitForSelector('.dice ol', { state: 'attached' });
   return p;
 }
+// Panels sit in tabs (and on a phone, over the map): bring one into view before using it.
+const show = (p: Page, ext: string) => p.evaluate(n => (window as any).theseus.show(n), ext);
 const dice = (p: Page) => p.locator('[data-ext="dice"]');
 const text = (p: Page) => dice(p).locator('ol').innerText();
 async function roll(p: Page, expr: string, o: { label?: string; hidden?: boolean; tap?: boolean } = {}) {
+  await show(p, 'dice');
   await dice(p).locator('input[name=expr]').fill(expr);
   await dice(p).locator('input[name=label]').fill(o.label ?? '');
   await dice(p).locator('input[name=hidden]').setChecked(!!o.hidden);
-  await (o.tap ? dice(p).locator('button').tap() : dice(p).locator('button').click());
+  await (o.tap ? dice(p).locator('button[name=roll]').tap() : dice(p).locator('button[name=roll]').click());
 }
 
 const gm = await open(gmCtx, '#gm=' + srv.ids.gmKey);
@@ -162,6 +165,7 @@ step('Sunucu yeniden başlatıldı: üç istemci kendiliğinden bağlandı, veri
 
 // Chat: a public message and a whisper from Ayşe to the GM.
 const say = async (p: Page, text: string, toLabel?: string) => {
+  await show(p, 'chat');
   const c = p.locator('[data-ext="chat"]');
   await c.locator('input[name=text]').fill(text);
   await c.locator('select[name=to]').selectOption(toLabel ? { label: toLabel } : { value: '' });
@@ -207,6 +211,7 @@ assert.equal(await bora.evaluate(async () => (await fetch('/asset', { method: 'P
 step('GM harita yükledi; oyuncu harita karolarını alabiliyor, kendisine görünmeyen bir görseli alamıyor ve görsel yükleyemiyor');
 
 const addToken = async (p: Page, name: string, hidden = false) => {
+  await show(p, 'tokens');
   await p.fill('[data-ext="tokens"] input[name=name]', name);
   if (hidden) await p.locator('[data-ext="tokens"] input[name=hidden]').setChecked(true);
   await p.locator('[data-ext="tokens"] button:has-text("Ekle")').click();
@@ -226,6 +231,7 @@ const screenOf = (p: Page, id: string) => p.evaluate(async id => {
   return m.toScreen(t.x, t.y);
 }, id);
 async function touchDrag(p: Page, from: { x: number; y: number }, dx: number, dy: number) {
+  await show(p, ''); // the map, out from under any panel
   const cdp = await p.context().newCDPSession(p);
   const pt = (x: number, y: number) => [{ x: Math.round(x), y: Math.round(y), id: 1 }];
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(from.x, from.y) });
@@ -241,6 +247,7 @@ await new Promise(r => setTimeout(r, 500));
 assert.deepEqual((await tokensOf(gm))[kurtId], kurtBefore, "Bora moved the GM's token");
 step("Bora telefonda parmakla kendi tokenını sürükledi, GM yeni konumu gördü; GM'in tokenını taşıyamadı");
 
+await show(gm, 'tokens');
 await gm.locator('[data-ext="tokens"] li', { hasText: 'GIZLI-ORK' }).locator('button:has-text("göster")').click();
 await until(async () => Object.values(await tokensOf(bora)).some(t => t.name === 'GIZLI-ORK'), 'revealed token reaches Bora');
 await gm.locator('[data-ext="tokens"] li', { hasText: 'GIZLI-ORK' }).locator('button:has-text("gizle")').click();
@@ -258,6 +265,7 @@ const red = await gm.evaluate(async () => {
 const boraImages: Buffer[] = [];
 bora.on('response', async r => { if (r.url().includes('/asset/') && r.ok()) boraImages.push(await r.body()); });
 // Fog goes on over the current map, then the GM loads the next map: it must arrive fully fogged.
+await show(gm, 'fog');
 await gm.locator('[data-ext="fog"] input[name=on]').check();
 await until(() => gm.evaluate(() => !!(window as any).theseus.state.fog?.fog?.state?.on), 'fog on');
 await gm.locator('[data-ext="fog"] button[name=allShow]').click();
@@ -301,6 +309,7 @@ await propose('test/fixtures/bad');
 await gm.waitForSelector('.proposal');
 await gm.locator('.proposal button', { hasText: 'Kur' }).click();
 await until(() => gm.locator('[data-ext="bad"] button').count().then(n => n === 1), 'new extension UI pushed to GM');
+await show(bora, 'bad');
 await bora.locator('[data-ext="bad"] button').tap();
 await until(async () => (await gm.locator('#notices').innerText()).includes('boom'), 'GM notice');
 assert.equal(await bora.locator('#notices').innerText(), '');
@@ -338,7 +347,8 @@ await until(() => bora.locator('[data-ext="initiative"]').count().then(n => n ==
 await until(() => gm.locator('.proposal').count().then(n => n === 0), 'proposal gone after approval');
 assert.deepEqual(await gmCommand('initiative', 'add', { name: 'Goblin', init: 12, monster: true, hp: 4321 }), { ok: true });
 await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
-assert.ok(!boraFrames.some(f => f.includes('4321')), 'monster hp never reaches Bora');
+// As a number on its own: a random id or a timestamp may contain these digits by chance.
+assert.ok(!boraFrames.some(f => /(?<![\w-])4321(?![\w-])/.test(f)), 'monster hp never reaches Bora');
 // A second proposal, rejected: nothing changes.
 await propose('examples/initiative');
 await gm.waitForSelector('.proposal');
@@ -378,7 +388,7 @@ const srv2 = await startServer({ ...opts, dataDir: otherData, extDir: otherExt }
 const base2 = `http://127.0.0.1:${srv2.port}/`;
 const gm2 = await (await browser.newContext()).newPage();
 await gm2.goto(base2 + '#gm=' + srv2.ids.gmKey);
-await gm2.waitForSelector('[data-ext="initiative"]');
+await gm2.waitForSelector('[data-ext="initiative"]', { state: 'attached' });
 const bora2Ctx = await browser.newContext({ ...devices['Pixel 7'] });
 const bora2Frames: string[] = [];
 const bora2 = await bora2Ctx.newPage();
@@ -386,11 +396,11 @@ bora2.on('pageerror', e => { console.error('pageerror', e); process.exitCode = 1
 bora2.on('websocket', w => w.on('framereceived', f => bora2Frames.push(String(f.payload))));
 await bora2.goto(base2 + '#join=' + srv2.ids.joinKey);
 await bora2.fill('#name', 'Bora'); await bora2.click('#join button');
-await bora2.waitForSelector('[data-ext="initiative"]');
+await bora2.waitForSelector('[data-ext="initiative"]', { state: 'attached' });
 assert.equal(await bora2.evaluate(() => (window as any).theseus.me.id), boraId0, 'Bora is the same player there');
 assert.deepEqual(await gm2.evaluate(() => (window as any).theseus.state), gmView, 'the GM sees the same table');
 assert.deepEqual(await bora2.evaluate(() => (window as any).theseus.state), boraView, 'Bora sees exactly what he saw');
-assert.ok(!bora2Frames.some(f => f.includes('4321')), 'monster hp still never reaches Bora');
+assert.ok(!bora2Frames.some(f => /(?<![\w-])4321(?![\w-])/.test(f)), 'monster hp still never reaches Bora');
 await until(() => gm2.locator('[data-ext="map"] canvas').count().then(n => n > 0), 'map drawn');
 await srv2.close();
 step('GM tarayıcıdan dışa aktardı; dosya, hiç yerleşik eklentisi olmayan başka bir kuruluma açıldı: GM ve Bora masayı aynı gördü, eklentiler dosyadan geldi, canavar canı yine Bora\'ya ulaşmadı');
@@ -420,7 +430,8 @@ if (BUILD) {
   await boraFused.waitForSelector('#conn[data-ok="1"]');
   await until(async () => JSON.stringify(await boraFused.evaluate(() => (window as any).theseus.state)) === JSON.stringify(boraView), 'Bora sees the same table on the build as the GM runs it', 10000);
   assert.ok(fusedFrames.some(f => f.includes('3d6+2')), "Bora's frames on the build were captured (his own roll is there)");
-  for (const secret of ['SECRET-MARKER', 'FISILTI-MARKER', 'GIZLI-ORK', '4321', source]) assert.ok(!fusedFrames.join('\n').includes(secret), `${secret} reached Bora on the build run as the GM's choice`);
+  for (const secret of ['SECRET-MARKER', 'FISILTI-MARKER', 'GIZLI-ORK', source]) assert.ok(!fusedFrames.join('\n').includes(secret), `${secret} reached Bora on the build run as the GM's choice`);
+  assert.ok(!/(?<![\w-])4321(?![\w-])/.test(fusedFrames.join('\n')), "the monster's hp reached Bora on the build run as the GM's choice");
   await boraFused.close();
   step(`Sürüm GM'in seçtiği kipte (--fused): Bora masayı yeniden açtı, gördüğü aynı; gizli zar, fısıltı, gizli token, canavar canı ve haritanın tamamı yine ulaşmadı (${fusedFrames.length} mesaj tarandı)`);
   gm.once('dialog', d => d.accept());

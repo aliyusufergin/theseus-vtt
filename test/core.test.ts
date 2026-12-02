@@ -34,7 +34,7 @@ test('public roll reaches everyone; tagged with extension and version in the log
   assert.equal(r.rolls.length, 2); assert.equal(r.total, r.rolls[0] + r.rolls[1] + 1);
   const log = readFileSync(join(d, 'log.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.equal(log[0].kind, 'install');
-  assert.equal(log[1].ext, 'dice'); assert.match(log[1].v, /^0\.2\.0\+[0-9a-f]{12}$/); assert.equal(log[1].by, 'p-ayse');
+  assert.equal(log[1].ext, 'dice'); assert.match(log[1].v, /^\d+\.\d+\.\d+\+[0-9a-f]{12}$/); assert.equal(log[1].by, 'p-ayse');
   t.close();
 });
 
@@ -534,7 +534,7 @@ test('proposal: GM key required; scenarios rerun on the server; GM approves; sta
   // A proposal replacing a built-in says so.
   const dice2 = { ...dice, manifest: { ...dice.manifest, version: '9.0.0' } };
   const q = await (await post(srv.ids.gmKey, { sources: [dice2], scenarios: [{ ext: 'dice', code: `export default [{ name: 'x', run() {} }]` }] })).json();
-  assert.deepEqual(q.exts, [{ name: 'dice', version: '9.0.0', replaces: '0.2.0' }]);
+  assert.deepEqual(q.exts, [{ name: 'dice', version: '9.0.0', replaces: dice.manifest.version }]);
   await srv.close();
 });
 
@@ -612,7 +612,7 @@ test('rollback: the GM sees what would be lost, then the table, its files and la
   assert.equal(fresh.state.notes, undefined);
   assert.deepEqual(fresh.installs, []);
   assert.equal(srv.table.statuses().some(s => s.name === 'notes'), false);
-  assert.equal(srv.table.statuses().find(s => s.name === 'dice')!.version, '0.2.0', 'the built-in is back');
+  assert.equal(srv.table.statuses().find(s => s.name === 'dice')!.version, dice.manifest.version, 'the built-in is back');
   assert.deepEqual(readdirSync(join(d, 'extensions')), []);
   const undone = readdirSync(join(d, 'undone')).sort();
   assert.equal(undone.length, 2);
@@ -954,4 +954,35 @@ setInterval(() => {}, 1000);
     if (was === undefined) delete process.env.THESEUS_TAILSCALE; else process.env.THESEUS_TAILSCALE = was;
     await host.close();
   }
+});
+
+test('the GM chooses the internet address from the table; a player cannot; everyone hears who is connected', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const asked: string[] = [];
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir(), extDir: 'extensions', clientDir: 'dist/client', onTunnel: k => asked.push(k) });
+  const open = async (hello: object) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`), inbox: any[] = [];
+    ws.on('message', m => inbox.push(JSON.parse(String(m))));
+    await new Promise(r => ws.on('open', r));
+    ws.send(JSON.stringify(hello));
+    const until = async (f: (m: any) => boolean) => { for (let i = 0; i < 100; i++) { const m = [...inbox].reverse().find(f); if (m) return m; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout'); };
+    return { ws, until };
+  };
+  const gm = await open({ t: 'hello', gmKey: srv.ids.gmKey });
+  assert.equal((await gm.until(m => m.t === 'welcome')).links.tunnel.can, true);
+  const ayse = await open({ t: 'join', joinKey: srv.ids.joinKey, name: 'Ayşe' });
+  const me = (await ayse.until(m => m.t === 'welcome')).me;
+  assert.equal((await ayse.until(m => m.t === 'welcome')).links, undefined, 'a player gets no links');
+  await gm.until(m => m.t === 'users' && m.online.includes(me.id));
+
+  ayse.ws.send(JSON.stringify({ t: 'tunnel', kind: 'tailscale' }));
+  gm.ws.send(JSON.stringify({ t: 'tunnel', kind: 'nonsense' }));
+  gm.ws.send(JSON.stringify({ t: 'tunnel', kind: 'tailscale' }));
+  for (let i = 0; i < 50 && !asked.length; i++) await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(asked, ['tailscale'], "only the GM's valid choice reaches the host");
+
+  ayse.ws.close();
+  await gm.until(m => m.t === 'users' && !m.online.includes(me.id) && m.users.some((u: any) => u.id === me.id));
+  gm.ws.close(); await srv.close();
 });

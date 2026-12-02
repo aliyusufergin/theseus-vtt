@@ -68,8 +68,9 @@ try {
   await ayse.goto(links[0]);
   await ayse.fill('#name', 'Ayşe'); await ayse.click('#join button');
   await ayse.waitForSelector('#conn[data-ok="1"]');
+  await ayse.evaluate(() => (window as any).theseus.show('dice'));
   await ayse.locator('[data-ext="dice"] input[name=expr]').fill('1d20+3');
-  await ayse.locator('[data-ext="dice"] button').click();
+  await ayse.locator('[data-ext="dice"] button[name=roll]').click();
   await gm.waitForFunction(() => /Ayşe: 1d20\+3/.test(document.querySelector('[data-ext="dice"] ol')?.textContent ?? ''));
   step(`GM ekranındaki oyuncu linkiyle (${links.map(l => new URL(l).hostname).join(', ')}) bir oyuncu tarayıcıdan katıldı, zar attı, GM gördü`);
 

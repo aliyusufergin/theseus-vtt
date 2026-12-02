@@ -40,8 +40,9 @@ export const API = 1;
 /**
  * slot: where the UI goes. 'main' is the large central area (e.g. the map), 'side' (default) the side column.
  * api: the extension API it was written for (see API). needs: extensions it depends on, by name.
+ * title: the panel's name on its tab, in the GM's language (default: the extension's name).
  */
-export interface Manifest { name: string; version: string; api: number; needs?: string[]; rules?: string; ui?: string; slot?: 'main' | 'side' }
+export interface Manifest { name: string; version: string; api: number; needs?: string[]; rules?: string; ui?: string; slot?: 'main' | 'side'; title?: string }
 /** rules: an ES module (server); ui: an ES module for the browser; scenarios: its checks. All already bundled. */
 export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string; scenarios?: string }
 

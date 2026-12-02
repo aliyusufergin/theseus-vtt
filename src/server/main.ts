@@ -29,9 +29,10 @@ if (values.fused) {
   const srv = await startServer({
     port: Number(values.port), dataDir: values.data!, extDir: values.extensions!, clientDir, fused: values.fused,
     onStandard: () => { void srv.close().then(() => process.exit(BACK_TO_STANDARD)); },
+    onTunnel: kind => process.send?.({ t: 'tunnel', kind }),
   });
   process.on('message', (m: any) => {
-    if (m?.t === 'bases') srv.setPlayerBases(m.bases);
+    if (m?.t === 'bases') srv.setPlayerBases(m.bases, m.tunnel);
     if (m?.t === 'close') void srv.close().then(() => process.exit(0));
   });
   process.on('disconnect', () => { void srv.close().then(() => process.exit(0)); }); // the host is gone

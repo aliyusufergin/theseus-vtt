@@ -31,7 +31,12 @@ const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
 export interface ServerOptions {
   port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table; test?: boolean;
   fused?: string; onFusion?: (id: string) => void; onStandard?: () => void;
+  /** The GM chose how players reach the table from the internet (the invite dialog); whoever opened the table opens or closes the tunnel. */
+  onTunnel?: (kind: 'off' | 'quick' | 'tailscale') => void;
 }
+
+/** The internet tunnel as the GM's screen shows it (set by whoever opened the table). */
+export interface TunnelInfo { kind?: 'quick' | 'tailscale'; on: boolean; url?: string; need?: { text: string; url?: string } }
 
 const HEADERS = {
   'content-security-policy': "object-src 'none'; base-uri 'none'",
@@ -92,20 +97,23 @@ export async function startServer(o: ServerOptions) {
     }
   };
   table.onStatus = s => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
-  const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
+  const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot, title: u.title }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
   const fusionsChanged = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'fusions', ...fusionInfo() }); };
   proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list(), installs: proposals.installs() }); };
   // A rollback replaced the whole state: every client starts over from a fresh view.
   table.onReset = () => { for (const [ws, c] of conns) welcome(ws, c.user); };
   // Addresses players can reach this table at (set by whoever opened it: LAN, tunnel); the GM's screen lists them.
-  let playerBases: string[] = [];
-  const links = () => ({ join: '#join=' + ids.joinKey, bases: playerBases });
+  let playerBases: string[] = [], tunnel: TunnelInfo = { on: false };
+  const links = () => ({ join: '#join=' + ids.joinKey, bases: playerBases, tunnel: { ...tunnel, can: !!o.onTunnel } });
+  /** Who is connected right now, so everyone sees who is at the table. */
+  const online = () => [...new Set([...conns.values()].map(c => c.user.id))];
+  const presence = () => { for (const ws of conns.keys()) send(ws, { t: 'users', users: ids.users(), online: online() }); };
   const welcome = (ws: WebSocket, user: User, token?: string) => {
     const state = table.projection(user);
     conns.set(ws, { user, seen: keysOf(state) });
     send(ws, {
-      t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
+      t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(), online: online(),
       ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: links(), proposals: proposals.list(), installs: proposals.installs(), fusions: fusionInfo() } : {}),
     });
   };
@@ -260,7 +268,9 @@ export async function startServer(o: ServerOptions) {
       if (!user) {
         if (m.t === 'hello') {
           const u = ids.byGmKey(m.gmKey) ?? ids.byToken(m.token);
-          return u ? welcome(ws, u) : send(ws, { t: 'denied' });
+          if (!u) return send(ws, { t: 'denied' });
+          welcome(ws, u); presence();
+          return;
         }
         if (m.t === 'join') {
           // Rejoining under one's own name returns the old identity, but never while it is connected.
@@ -268,8 +278,7 @@ export async function startServer(o: ServerOptions) {
           const j = ids.join(m.joinKey, m.name, online);
           if (!j) return send(ws, { t: 'denied' });
           if ('error' in j) return send(ws, { t: 'join-error', error: j.error });
-          welcome(ws, j.user, j.token);
-          for (const other of conns.keys()) if (other !== ws) send(other, { t: 'users', users: ids.users() });
+          welcome(ws, j.user, j.token); presence();
           return;
         }
         if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });
@@ -277,6 +286,12 @@ export async function startServer(o: ServerOptions) {
       }
       // Everything sent to this connection before now has been sent: a check waits on it after a command.
       if (m.t === 'sync') return send(ws, { t: 'sync', n: m.n });
+      if (m.t === 'tunnel' && user.role === 'gm') {
+        if (!['off', 'quick', 'tailscale'].includes(m.kind)) return;
+        if (!o.onTunnel) return send(ws, { t: 'proposal-result', ok: false, error: 'Bu masa internete buradan açılamıyor (masayı npm start ya da uygulama açmalı)' });
+        o.onTunnel(m.kind);
+        return;
+      }
       if (m.t === 'fusion' && user.role === 'gm') {
         const id = String(m.id ?? '');
         if (m.action === 'standard') { if (o.fused) o.onStandard?.(); return; }
@@ -319,7 +334,7 @@ export async function startServer(o: ServerOptions) {
           .finally(() => inFlight--);
       }
     };
-    ws.on('close', () => conns.delete(ws));
+    ws.on('close', () => { if (conns.delete(ws)) presence(); });
   });
 
   // App-level heartbeat so browsers notice a silently dead connection and reconnect.
@@ -340,8 +355,9 @@ export async function startServer(o: ServerOptions) {
   writeAtomic(join(o.dataDir, 'server.json'), JSON.stringify({ port }));
   return {
     port, table, ids, http,
-    setPlayerBases(bases: string[]) {
+    setPlayerBases(bases: string[], t?: TunnelInfo) {
       playerBases = bases;
+      if (t) tunnel = t;
       for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'links', links: links() });
     },
     close: async () => {

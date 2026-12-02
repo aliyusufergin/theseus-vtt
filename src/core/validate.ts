@@ -47,6 +47,7 @@ export function manifestProblem(m: any, api: number, strict = false): string | u
   if (m.api === undefined) return `manifest'te "api" yok; bu masa API ${api} ile çalışıyor ("api": ${api} ekle)`;
   if (m.api !== api) return `bu eklenti API ${m.api} için yazılmış; bu masa API ${api} ile çalışıyor`;
   if (m.needs !== undefined && (!Array.isArray(m.needs) || !m.needs.every((n: unknown) => validName(n) && n !== m.name))) return 'manifest "needs" must be a list of other extensions\' names';
+  if (m.title !== undefined && (typeof m.title !== 'string' || !m.title.trim() || m.title.length > 24)) return 'manifest "title" panelin sekmesindeki ad olmalı: en çok 24 harf';
   return undefined;
 }
 

@@ -61,7 +61,7 @@ To play over the internet, choose one:
 - **A lasting address (Tailscale Funnel):** install [Tailscale](https://tailscale.com/download), log in with a free account, and run `npm start -- --tailscale`. The address is your computer's name on your tailnet (`https://<computer>.<tailnet>.ts.net`) and stays the same every session, so the same player link and installed phone apps keep working. The first time, Tailscale asks you to allow Funnel on your tailnet; the link is printed. The funnel is open only while the table is: it closes with it. If the table is killed outright (a crash, a force quit), the funnel is closed the next time the table opens. If you already use `tailscale serve` or `funnel` on this computer, the table leaves those settings alone and does not open.
 - **A new address each time (Cloudflare quick tunnel):** install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `npm start -- --tunnel`. No account needed. Players who come back through a new link and type the same name get their old identity and tokens back.
 
-Either way only the table is reachable from the internet, not the rest of your computer; joining needs the player link.
+A table started with plain `npm start` can also switch between these from the GM's **Oyuncu davet et** window. Either way only the table is reachable from the internet, not the rest of your computer; joining needs the player link.
 
 The table is saved in `data/`; stop and start the server and it continues where it left off.
 
@@ -69,8 +69,8 @@ The table is saved in `data/`; stop and start the server and it continues where 
 
 The desktop app runs the same table without a terminal.
 
-- **Masayı aç** (open a table) starts it on this computer and shows it to you as the GM. The player links appear at the top of the table, with copy buttons.
-- **Masa → İnternetten katılım** chooses how players reach the table over the internet: off, a new address each time (Cloudflare, needs cloudflared) or a lasting address (Tailscale Funnel, needs Tailscale, logged in). If something is missing, the app says what and opens the page for it.
+- **Masayı aç** (open a table) starts it on this computer and shows it to you as the GM. The player links are behind the **Oyuncu davet et** (invite players) button at the top right, with copy buttons.
+- The same invite window chooses how players reach the table: on the local network, over the internet at a new address each time (Cloudflare, needs cloudflared), or at a lasting address (Tailscale Funnel, needs Tailscale, logged in). The app's **Masa → İnternetten katılım** menu has the same choice. If something is missing, the window says what and offers a button that opens the page for it.
 - **Masaya katıl** (join) opens a player link someone sent you.
 
 The game is kept in your user folder (`Theseus/table` under the app data folder), and an agent's `npm run ext -- propose` finds it there.

@@ -4,6 +4,17 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- The table's screen is reorganized: the map fills the middle, and the side panels (chat, dice, tokens, fog) sit in tabs, with a dot on a tab when something new arrives there. On a phone the tabs are at the bottom and a panel opens over the map.
+- Player links are behind an **Oyuncu davet et** (invite players) button. The same window chooses how players reach the table, including the lasting internet address, from the table's own screen (also for a table started with `npm start`).
+- The top bar lists who is at the table and who is connected.
+- An empty map tells the GM what to do; the GM can drop a map image on it. Dice have one-tap buttons for single dice. Controls share one style, set by CSS variables that extension panels use too.
+
+### Added
+
+- Extensions can name their tab with a `title` in `manifest.json`.
+
 ## [0.2.0] - 2026-12-02
 
 ### Changed

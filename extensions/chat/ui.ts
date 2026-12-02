@@ -5,22 +5,24 @@ import type { Message } from './rules.ts';
 const mount: Mount = (el, table: TableUi<{ messages?: Record<string, Message> }>) => {
   el.innerHTML = `
     <style>
-      .chat ol { list-style: none; padding: 0; margin: 0 0 .5rem; max-height: 16rem; overflow-y: auto; display: flex; flex-direction: column; }
-      .chat li { padding: .2rem 0; overflow-wrap: anywhere; }
-      .chat li.whisper { font-style: italic; opacity: .85; }
-      .chat form { display: flex; gap: .4rem; flex-wrap: wrap; }
-      .chat input[name=text] { flex: 1; min-width: 8rem; }
-      .chat .err { color: #c33; }
+      .chat { display: grid; gap: .6rem; }
+      .chat ol { list-style: none; padding: 0; margin: 0; max-height: min(60vh, 34rem); overflow-y: auto; display: flex; flex-direction: column; gap: .35rem; }
+      .chat li { padding: .4rem .6rem; border-radius: var(--radius, 8px); background: var(--surface, #8881); overflow-wrap: anywhere; }
+      .chat li b { display: block; font-size: .85rem; color: var(--muted, #888); font-weight: 600; }
+      .chat li.mine { background: color-mix(in srgb, var(--accent, #36f) 16%, transparent); }
+      .chat li.whisper { font-style: italic; outline: 1px dashed var(--muted, #888); }
+      .chat li.empty { background: none; }
+      .chat form { display: grid; grid-template-columns: 1fr auto; gap: .5rem; }
+      .chat input[name=text] { grid-column: 1 / -1; }
     </style>
     <div class="chat">
-      <strong>Sohbet</strong>
-      <ol></ol>
+      <ol aria-live="polite"></ol>
       <form>
-        <input name="text" placeholder="mesaj" aria-label="Mesaj" maxlength="2000" autocomplete="off">
+        <input name="text" placeholder="Mesaj yaz" aria-label="Mesaj" maxlength="2000" autocomplete="off">
         <select name="to" aria-label="Kime"><option value="">herkese</option></select>
-        <button>Gönder</button>
+        <button class="primary">Gönder</button>
       </form>
-      <div class="err"></div>
+      <div class="err" role="alert"></div>
     </div>`;
   const list = el.querySelector('ol')!, form = el.querySelector('form')!, err = el.querySelector<HTMLElement>('.err')!;
   const to = el.querySelector<HTMLSelectElement>('select[name=to]')!;
@@ -28,12 +30,13 @@ const mount: Mount = (el, table: TableUi<{ messages?: Record<string, Message> }>
   table.onState((s, me) => {
     const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 30;
     const msgs = Object.values(s.messages ?? {}).sort((a, b) => a.at - b.at).slice(-100);
-    list.replaceChildren(...msgs.map(m => {
+    if (!msgs.length) list.innerHTML = '<li class="empty">Henüz mesaj yok.</li>';
+    else list.replaceChildren(...msgs.map(m => {
       const li = document.createElement('li');
-      if (m.to) li.className = 'whisper';
+      li.className = (m.to ? 'whisper ' : '') + (m.from === me.name ? 'mine' : '');
       const b = document.createElement('b');
-      b.textContent = m.to ? `${m.from} → ${m.toName}` : m.from;
-      li.append(b, ': ' + m.text);
+      b.textContent = m.to ? `${m.from} → ${m.toName} (fısıltı)` : m.from;
+      li.append(b, m.text);
       return li;
     }));
     if (atBottom) list.scrollTop = list.scrollHeight;

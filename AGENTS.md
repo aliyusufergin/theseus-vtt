@@ -44,6 +44,7 @@ Here is what each piece is for (`rules.ts` and `ui.ts` may import from each othe
 - **`api`:** required; the extension API you write for. This table speaks API `1`; an extension written for another API does not load.
 - **`needs`:** optional, e.g. `"needs": ["map"]`: the other extensions yours depends on, by name: ones whose data you read with `ctx.ext(...)`, whose changes you react to, or whose UI api you `table.use(...)`. If one is missing the GM is told. When someone later replaces one of them, the table reruns **your** scenarios against the replacement and shows the GM whether yours still holds. So list every dependency, and keep your scenarios.
 - **`slot`:** `side` (default) is a panel in the side column; `main` is the large central area, which the map uses.
+- **`title`:** optional, at most 24 characters, in the GM's language: the name on the panel's tab (side panels sit in tabs; on a phone the tabs are at the bottom and a panel opens over the map). Without it the tab shows `name`. The tab names the panel, so the panel needs no heading of its own.
 
 Study the built-in extensions in `extensions/` and the two agent-written ones in `examples/` (at the top of the repository, not inside `extensions/`):
 
@@ -124,6 +125,7 @@ The full API is the `TableUi` type in `src/core/ui-api.ts`. The basics:
 - `table.me`, `table.users`: who is at the table. `users` includes the GM (`id: 'gm'`), so a record's owner id can be turned into a name with `table.users.find(u => u.id === id)?.name`.
 - To offer something to other extensions' UIs (as the map does), return `{ api, cleanup }` from `mount` instead of a cleanup function; they get it with `table.use('<your name>')`.
 - Keep the UI usable on a phone: tap targets, no hover-only controls.
+- The page already styles plain `button`, `input`, `select` and `label` to match the table; use them as they are rather than styling your own. `button.primary` is the main action, `.row` lines things up, `.muted` is quiet text, `.err` (hidden while empty) shows an error, `.empty` says what to do when there is nothing yet. Colours are CSS variables (`--surface`, `--raised`, `--line`, `--text`, `--muted`, `--accent`, `--danger`, `--radius`, `--tap`); use them, so your panel follows the table's look when it changes.
 
 **Drawing on the map**
 

@@ -74,14 +74,19 @@ export async function openTable(o: HostOptions) {
   const keys = () => JSON.parse(readFileSync(join(o.dataDir, 'table.json'), 'utf8')) as { gmKey: string; joinKey: string };
   // The GM's screen lists the addresses players can actually reach: the tunnel first, then the local network.
   const bases = () => [...(tunnelUrl ? [tunnelUrl + '/'] : []), ...lan];
-  const share = () => { srv?.setPlayerBases(bases()); child?.connected && child.send({ t: 'bases', bases: bases() }); };
+  const tunnelInfo = () => ({ kind: tunnelKind, on: !!tunnel || tunnelChecking, url: tunnelUrl, need: tunnelNeed });
+  const share = () => { srv?.setPlayerBases(bases(), tunnelInfo()); child?.connected && child.send({ t: 'bases', bases: bases(), tunnel: tunnelInfo() }); };
+  // Every change reaches the GM's screen (the invite dialog) and whoever opened the table (the desktop menu).
+  const changed = () => { share(); host.onChange?.(); };
+  /** The GM chose from the invite dialog on the table's own screen. */
+  const onTunnel = (kind: 'off' | TunnelKind) => kind === 'off' ? host.stopTunnel() : host.startTunnel(kind);
 
   async function standard() {
     const was = port;
-    srv = await startServer({ port, host: o.host, dataDir: o.dataDir, extDir: o.extDir, clientDir: o.clientDir, test: o.test, onFusion: id => { void switchTo(id); } });
+    srv = await startServer({ port, host: o.host, dataDir: o.dataDir, extDir: o.extDir, clientDir: o.clientDir, test: o.test, onFusion: id => { void switchTo(id); }, ...(o.test ? {} : { onTunnel }) });
     port = srv.port; fused = undefined;
     lan = lanAddresses().map(h => `http://${h}:${port}/`);
-    share(); host.onChange?.();
+    changed();
     // The old port belongs to someone else now: a tunnel left pointing there would put that on the internet.
     if (was && was !== port && (tunnel || tunnelChecking)) { const k = tunnelKind!; host.stopTunnel(); host.startTunnel(k); }
   }
@@ -121,9 +126,10 @@ export async function openTable(o: HostOptions) {
       return false;
     }
     child = p; fused = id;
+    p.on('message', (m: any) => { if (m?.t === 'tunnel' && ['off', 'quick', 'tailscale'].includes(m.kind)) onTunnel(m.kind); });
     port = JSON.parse(readFileSync(join(o.dataDir, 'server.json'), 'utf8')).port;
     lan = lanAddresses().map(h => `http://${h}:${port}/`);
-    share(); host.onChange?.();
+    changed();
     log('Masa hızlandırılmış sürümle çalışıyor. Standart sürüme dönmek: GM ekranındaki düğme' + (process.versions.electron ? ', ya da Masa menüsü.' : ', ya da npm start -- --standard.'));
     p.once('exit', (code, signal) => {
       if (child !== p) return;
@@ -150,7 +156,7 @@ export async function openTable(o: HostOptions) {
       }
       down = String((e as Error)?.message ?? e);
       log('Standart sürüm açılamadı: ' + down);
-      host.onChange?.();
+      changed();
     }
   }
 
@@ -189,7 +195,7 @@ export async function openTable(o: HostOptions) {
       const url = from < 0 ? undefined : [...said.slice(from).matchAll(quick ? /https:\/\/[a-z0-9-]+\.trycloudflare\.com/g : /https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net/gi)]
         .map(m => m[0]).find(u => u !== 'https://api.trycloudflare.com');
       if (url && !tunnelUrl) {
-        tunnelUrl = url.toLowerCase(); tunnelNeed = undefined; share(); host.onChange?.();
+        tunnelUrl = url.toLowerCase(); tunnelNeed = undefined; changed();
         log(`İnternet linkleri (${quick ? 'bu oturum için; tünel her açılışta yeni bir adres alır' : 'kalıcı adres; her oturumda aynı'}):\n  GM:      ${tunnelUrl}/#gm=${host.gmKey}\n  Oyuncu:  ${tunnelUrl}/#join=${host.joinKey}\n  (Adresin her yerde çalışması 10–30 saniye sürebilir.${quick ? ' Oyuncular yeni linkle aynı adı girince eski kimliklerine döner.' : ''})`);
         return;
       }
@@ -197,7 +203,7 @@ export async function openTable(o: HostOptions) {
       const allow = !quick && !tunnelUrl && [...said.matchAll(/https:\/\/login\.tailscale\.com\/\S+/g)].pop()?.[0];
       if (allow && tunnelNeed?.url !== allow) {
         tunnelNeed = { text: allowing, url: allow };
-        host.onChange?.();
+        changed();
         log(`Tailscale Funnel'a izin vermek için bu sayfayı aç (bir kez gerekir):\n  ${allow}`);
       }
     };
@@ -214,7 +220,7 @@ export async function openTable(o: HostOptions) {
           : { text: 'Kalıcı adres için bu bilgisayarda Tailscale kurulu ve oturum açık olmalı.', url: 'https://tailscale.com/download' };
         log(`${quick ? 'cloudflared' : 'Tailscale'} bulunamadı. Kurulum: ${tunnelNeed.url}\nMasa yerel ağda çalışmaya devam ediyor.`);
       } else log('Tünel başlatılamadı: ' + e.message);
-      host.onChange?.();
+      changed();
     });
     t.on('exit', (code, signal) => {
       if (tunnel !== t) return;
@@ -223,10 +229,10 @@ export async function openTable(o: HostOptions) {
       if (!quick && tunnelNeed?.text === allowing) tunnelNeed = { text: 'Tailscale, Funnel izni verilmeden durdu. Sayfada izin verip yeniden dene.', url: tunnelNeed.url };
       else if (!quick && !tunnelNeed && /logged out|not logged in|NeedsLogin|log in/i.test(said)) tunnelNeed = { text: 'Tailscale\'de oturum açık değil. Tailscale uygulamasını açıp giriş yap, sonra yeniden dene.' };
       else if (!quick && !tunnelNeed && code) tunnelNeed = { text: 'Tailscale Funnel açılamadı: ' + tail };
-      host.onChange?.();
+      changed();
       if (!closing) log(`Tünel kapandı (${signal ?? 'kod ' + code})${tunnelNeed ? ': ' + tunnelNeed.text : ''}; internetteki oyuncular bağlanamaz. Masa yerel ağda çalışıyor.`);
     });
-    host.onChange?.();
+    changed();
   }
 
   const host = {
@@ -267,21 +273,21 @@ export async function openTable(o: HostOptions) {
       if (kind === 'quick') return void openTunnel(kind);
       // Tailscale settings already on this computer (`tailscale serve`/`funnel --bg`) are the GM's own:
       // the table does not mix itself into them.
-      tunnelChecking = true; host.onChange?.();
+      tunnelChecking = true; changed();
       execFile(tailscaleCli(), ['funnel', 'status', '--json'], (err, out) => {
         if (go !== tunnelTry) return; // stopped meanwhile
         tunnelChecking = false;
         if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
           tunnelNeed = { text: 'Kalıcı adres için bu bilgisayarda Tailscale kurulu ve oturum açık olmalı.', url: 'https://tailscale.com/download' };
           log(`Tailscale bulunamadı. Kurulum: ${tunnelNeed.url}\nMasa yerel ağda çalışmaya devam ediyor.`);
-          return void host.onChange?.();
+          return void changed();
         }
         let config: object = {};
         try { config = JSON.parse(String(out)); } catch { /* not running or logged out: the funnel itself says so */ }
         if (!err && config && Object.keys(config).length) {
           tunnelNeed = { text: 'Bu bilgisayarda Tailscale\'de başka bir serve/funnel ayarı açık; masa ona karışmasın diye açılmadı. O ayar artık gerekmiyorsa terminalde "tailscale funnel reset" ile kaldırıp yeniden dene.' };
           log(tunnelNeed.text);
-          return void host.onChange?.();
+          return void changed();
         }
         openTunnel(kind);
       });
@@ -289,8 +295,8 @@ export async function openTable(o: HostOptions) {
     stopTunnel() {
       const t = tunnel;
       tunnelNeed = undefined; tunnelTry++; tunnelChecking = false;
-      if (!t) return void host.onChange?.();
-      tunnel = undefined; tunnelUrl = undefined; share(); host.onChange?.();
+      if (!t) return void changed();
+      tunnel = undefined; tunnelUrl = undefined; changed();
       t.kill();
       rmSync(pidFile, { force: true });
       log('İnternet tüneli kapatıldı.');
