@@ -53,17 +53,23 @@ export async function openTable(o: HostOptions) {
       { stdio: ['ignore', 'inherit', 'pipe', 'ipc'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
     let err = '';
     p.stderr!.on('data', b => { err = (err + b).slice(-2000); process.stderr.write(b); });
-    const up = await new Promise<boolean>(res => {
+    const exited = new Promise<void>(r => p.once('exit', () => r()));
+    let up = await new Promise<boolean>(res => {
       const end = Date.now() + 30000;
       const tick = () => {
         if (p.exitCode !== null || p.signalCode) return res(false);
         if (existsSync(join(o.dataDir, 'server.json'))) return res(true);
-        if (Date.now() > end) { p.kill(); return res(false); }
+        if (Date.now() > end) { err += '\n30 saniyede açılmadı'; return res(false); }
         setTimeout(tick, 50);
       };
       tick();
     });
+    // It must serve where the table is (the window and the players' links point there).
+    if (up && port && JSON.parse(readFileSync(join(o.dataDir, 'server.json'), 'utf8')).port !== port) { err += '\nbaşka bir portta açıldı'; up = false; }
     if (!up) {
+      // Gone for sure before anything else opens the data folder.
+      if (p.exitCode === null && !p.signalCode) { p.kill('SIGKILL'); await exited; }
+      rmSync(join(o.dataDir, 'server.json'), { force: true });
       Fusions.update(o.dataDir, id, { status: 'failed', reason: 'açılmadı' + (err ? ': ' + err.trim().split('\n').slice(-2).join(' ') : '') });
       Fusions.select(o.dataDir, undefined);
       log('Hızlandırılmış sürüm açılmadı; masa standart sürümle açılıyor.');
@@ -83,15 +89,26 @@ export async function openTable(o: HostOptions) {
         log('Hızlandırılmış sürüm durdu; masa standart sürüme dönüyor.');
       } else log('Standart sürüme dönülüyor.');
       Fusions.select(o.dataDir, undefined);
-      void standard();
+      void back();
     });
     return true;
+  }
+
+  /** The standard build again after a fused one; if its port was taken meanwhile, on another one. */
+  async function back() {
+    try { await standard(); }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== 'EADDRINUSE') { log('Standart sürüm açılamadı: ' + String((e as Error)?.message ?? e)); return; }
+      port = 0;
+      try { await standard(); log(`Eski port doluydu; masa artık port ${host.port}'ta. Linkler değişti.`); }
+      catch (e2) { log('Standart sürüm açılamadı: ' + String((e2 as Error)?.message ?? e2)); }
+    }
   }
 
   async function switchTo(id: string) {
     const s = srv; srv = undefined;
     await s?.close();
-    if (!(await fusedBuild(id))) await standard();
+    if (!(await fusedBuild(id))) await back();
   }
 
   /** Ask a fused build to stop properly (it closes its log); kill it if it does not. */
@@ -100,7 +117,8 @@ export async function openTable(o: HostOptions) {
       if (p.exitCode !== null || p.signalCode) return res();
       p.once('exit', () => res());
       if (p.connected) p.send({ t: 'close' }); else p.kill();
-      setTimeout(() => p.kill(), 5000);
+      // A build that hangs ignores both: the way back must not depend on it.
+      setTimeout(() => p.kill('SIGKILL'), 5000).unref();
     });
   }
 
@@ -125,7 +143,7 @@ export async function openTable(o: HostOptions) {
       Fusions.select(o.dataDir, undefined);
       await stopChild(p);
       log('Standart sürüme dönüldü.');
-      await standard();
+      await back();
     },
     /** Cloudflare Quick Tunnel: needs `cloudflared` installed; a new address every time it opens. */
     startTunnel() {
@@ -168,10 +186,11 @@ export async function openTable(o: HostOptions) {
   // A fused build was checked against the standard build it was chosen on. If this installation has changed
   // since (an update, maybe with a new data format), the old build must not open the data: back to standard.
   let run = o.test ? undefined : Fusions.selected(o.dataDir);
-  if (run && Fusions.meta(o.dataDir, run)?.standard !== Fusions.standardId(join(o.clientDir, '..', 'server', 'main.js'))) {
-    Fusions.update(o.dataDir, run, { status: 'failed', reason: Fusions.OUTDATED });
+  const why = run && Fusions.stale(o.dataDir, run, Fusions.standardId(join(o.clientDir, '..', 'server', 'main.js')), o.extDir);
+  if (run && why) {
+    Fusions.update(o.dataDir, run, { status: 'failed', reason: why });
     Fusions.select(o.dataDir, undefined);
-    log('Theseus güncellenmiş: hızlandırılmış sürüm yeniden denetlenmeden açılmıyor, masa standart sürümle açılıyor.');
+    log(`Hızlandırılmış sürüm açılmıyor (${why}); masa standart sürümle açılıyor.`);
     run = undefined;
   }
   if (!(run && (await fusedBuild(run)))) await standard();

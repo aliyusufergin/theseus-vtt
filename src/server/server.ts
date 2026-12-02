@@ -284,9 +284,9 @@ export async function startServer(o: ServerOptions) {
         if (m.action === 'approve') {
           if (o.fused) return send(ws, { t: 'proposal-result', ok: false, error: 'Önce standart sürüme dön' });
           if (!o.onFusion) return send(ws, { t: 'proposal-result', ok: false, error: 'Bu masa hızlandırılmış sürüme geçemiyor (masayı npm start ya da uygulama açmalı)' });
-          const r = fusions.approve(id, standardId);
-          if ('error' in r) return send(ws, { t: 'proposal-result', ok: false, error: r.error });
+          const r = fusions.approve(id, standardId, o.extDir);
           fusionsChanged();
+          if ('error' in r) return send(ws, { t: 'proposal-result', ok: false, error: r.error });
           o.onFusion(id);
         }
         return;
@@ -342,11 +342,15 @@ export async function startServer(o: ServerOptions) {
       playerBases = bases;
       for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'links', links: links() });
     },
-    close: () => new Promise<void>(r => {
+    close: async () => {
       clearInterval(beat);
       for (const ws of wss.clients) ws.terminate();
       try { rmSync(join(o.dataDir, 'server.json')); } catch {}
-      wss.close(); table.close(); http.close(() => r()); http.closeAllConnections(); // idle keep-alive connections would hold close() open
-    }),
+      wss.close();
+      // What is already queued finishes and is written (up to 5 s); after that the table writes nothing.
+      await Promise.race([table.mark().catch(() => {}), new Promise(r => setTimeout(r, 5000).unref())]);
+      table.close();
+      await new Promise<void>(r => { http.close(() => r()); http.closeAllConnections(); }); // idle keep-alive connections would hold close() open
+    },
   };
 }

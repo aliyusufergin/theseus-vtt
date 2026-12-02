@@ -22,6 +22,7 @@ import { loadScenarios, runScenarios, type ScenarioResult } from './scenarios.ts
 import type { Scenario } from './fake.ts';
 import { RemoteTable } from './remote.ts';
 import { findTable, tableDataDir } from './live.ts';
+import { Fusions } from '../server/fusion.ts';
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { data: { type: 'string' }, extensions: { type: 'string', default: 'extensions' }, json: { type: 'boolean' }, 'no-e2e': { type: 'boolean' } } });
 const [cmd, folder] = positionals;
@@ -114,6 +115,21 @@ function report(c: Awaited<ReturnType<typeof check>>) {
   console.log(`\nFüzyonlu sürümde ${c.results.length - bad}/${c.results.length} senaryo tuttu${c.e2e ? `, uçtan uca deneme ${c.e2e.ok ? 'geçti' : 'DÜŞTÜ'}` : values['no-e2e'] ? ', uçtan uca deneme atlandı' : ''}${c.problems.length ? `; ${c.problems.length} sorun` : ''}.`);
 }
 
+/** The build as it will run: dist/ (no tests, no desktop app) and extensions/, read now and again before sending. */
+function read() {
+  const files: Record<string, string> = {};
+  const add = (dir: string) => {
+    for (const f of readdirSync(dir)) {
+      const p = join(dir, f), rel = relative(build, p).split('\\').join('/');
+      if (f === 'node_modules' || /^dist\/(test|test-e2e|desktop)(\/|$)/.test(rel)) continue;
+      if (statSync(p).isDirectory()) add(p); else files[rel] = readFileSync(p).toString('base64');
+    }
+  };
+  add(join(build, 'dist')); add(buildExt);
+  return files;
+}
+
+const files = cmd === 'propose' ? read() : {};
 const c = await check();
 const failed = !!c.problems.length || c.results.some(r => !r.ok);
 if (cmd === 'check') {
@@ -133,19 +149,11 @@ if (!bench.ok) { console.error('Ölçüm yapılamadı:\n' + bench.output.slice(-
 const rows = JSON.parse(bench.output.slice(bench.output.indexOf('{'))).rows;
 for (const r of rows) console.log(`  ${r.label}: ${r.standard} → ${r.fused} ${r.unit}${r.noise ? ' (fark yok)' : ` (${r.change < 0 ? '' : '+'}${Math.round(r.change * 100)}%)`}`);
 
-// The build as it will run: dist/ (no tests, no desktop app) and extensions/.
-const files: Record<string, string> = {};
-const add = (dir: string) => {
-  for (const f of readdirSync(dir)) {
-    const p = join(dir, f), rel = relative(build, p).split('\\').join('/');
-    if (f === 'node_modules' || /^dist\/(test|test-e2e|desktop)(\/|$)/.test(rel)) continue;
-    if (statSync(p).isDirectory()) add(p); else files[rel] = readFileSync(p).toString('base64');
-  }
-};
-add(join(build, 'dist')); add(buildExt);
+// What was checked and measured is what is sent: a rebuild in the meantime would ship an unchecked build.
+if (JSON.stringify(read()) !== JSON.stringify(files)) { console.error('\nSürüm denetim sırasında değişti; öneri gönderilmedi. Yeniden çalıştır: npm run fuse -- propose ' + folder); process.exit(1); }
 const res = await fetch(`http://127.0.0.1:${table.port}/fusion`, {
   method: 'POST', headers: { authorization: 'Bearer ' + table.gmKey, 'content-type': 'application/json' },
-  body: JSON.stringify({ files, meta: { exts: c.exts.map(s => ({ name: s.manifest.name, version: s.manifest.version })), check: { scenarios: c.results.length, failed: 0, e2e: true }, bench: rows } }),
+  body: JSON.stringify({ files, meta: { exts: c.exts.map(s => ({ name: s.manifest.name, version: s.manifest.version })), check: { scenarios: c.results.length, failed: 0, e2e: true }, bench: rows, standard: Fusions.standardId(resolve('dist/server/main.js')) } }),
 }).catch(() => undefined);
 const body = res ? await res.json().catch(() => ({ error: 'HTTP ' + res.status })) : { error: 'masaya ulaşılamadı' };
 if (body.error) { console.error('\nMasa öneriyi kabul etmedi: ' + body.error); process.exit(1); }

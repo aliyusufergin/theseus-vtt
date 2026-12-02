@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { readExtension } from '../src/server/extensions.ts';
+import { Fusions } from '../src/server/fusion.ts';
 
 const temps: string[] = [];
 process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -99,7 +100,8 @@ async function propose(data: string, build: string) {
   const add = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) add(p); else files[relative(build, p).split('\\').join('/')] = readFileSync(p).toString('base64'); } };
   add(join(build, 'dist', 'server')); add(join(build, 'dist', 'client')); add(join(build, 'extensions'));
   const { port } = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')), { gmKey } = JSON.parse(readFileSync(join(data, 'table.json'), 'utf8'));
-  const r = await fetch(`http://127.0.0.1:${port}/fusion`, { method: 'POST', headers: { authorization: 'Bearer ' + gmKey }, body: JSON.stringify({ files, meta: { exts: [], check: { scenarios: 1, failed: 0, e2e: true }, bench: [] } }) });
+  const meta = { exts: Fusions.installedNow('extensions', data).map(s => ({ name: s.split(' ')[0], version: s.split(' ')[1] })), check: { scenarios: 1, failed: 0, e2e: true }, bench: [], standard: Fusions.standardId('dist/server/main.js') };
+  const r = await fetch(`http://127.0.0.1:${port}/fusion`, { method: 'POST', headers: { authorization: 'Bearer ' + gmKey }, body: JSON.stringify({ files, meta }) });
   return r.json() as Promise<{ id?: string; error?: string }>;
 }
 
@@ -110,6 +112,11 @@ test('the table runs on the build the GM chose, goes back to standard from the G
   try {
     let v = await gmView(data);
     assert.equal(v.fused, null);
+    // A message with a bad id never reaches outside data/builds.
+    v.ws.send(JSON.stringify({ t: 'fusion', action: 'reject', id: '..' }));
+    v.ws.send(JSON.stringify({ t: 'fusion', action: 'reject', id: '' }));
+    await new Promise(r => setTimeout(r, 300));
+    assert.ok(existsSync(join(data, 'table.json')));
     const { id } = await propose(data, copy());
     assert.ok(id);
     v.ws.close();
@@ -133,8 +140,21 @@ test('the table runs on the build the GM chose, goes back to standard from the G
     assert.match(v.list.find(b => b.id === bad)?.reason ?? '', /durdu \(kod 3\)/);
     v.ws.close();
 
+    // A build that hangs: closing the table still stops it (it ignores the polite ways) and frees the port.
+    const stuck = copy(d => { const f = join(d, 'dist', 'server', 'main.js'); writeFileSync(f, readFileSync(f, 'utf8') + '\nif (process.argv.includes("--fused")) setTimeout(() => { for (;;) {} }, 1000);\n'); });
+    const hung = (await propose(data, stuck)).id!;
+    v = await gmView(data);
+    v.ws.send(JSON.stringify({ t: 'fusion', action: 'approve', id: hung }));
+    v.ws.close();
+    v = await until(() => gmView(data), x => x.fused === hung);
+    v.ws.close();
+    const hungPort = JSON.parse(readFileSync(join(data, 'server.json'), 'utf8')).port;
+    await new Promise(r => setTimeout(r, 1500));
+    const t0 = Date.now(), gone = new Promise(r => table.once('exit', r)); table.kill('SIGTERM'); await gone;
+    assert.ok(Date.now() - t0 < 9000, 'closed in ' + (Date.now() - t0) + ' ms');
+    await assert.rejects(fetch(`http://127.0.0.1:${hungPort}/`, { signal: AbortSignal.timeout(1000) }), 'the hung build is gone');
+
     // Theseus was updated since the GM chose a build: the table opens on the standard build and says why.
-    const gone = new Promise(r => table.once('exit', r)); table.kill('SIGTERM'); await gone;
     const metaFile = join(data, 'builds', id!, 'meta.json');
     writeFileSync(metaFile, JSON.stringify({ ...JSON.parse(readFileSync(metaFile, 'utf8')), standard: 'eski-surum' }));
     writeFileSync(join(data, 'build.json'), JSON.stringify({ active: id }));
@@ -147,6 +167,13 @@ test('the table runs on the build the GM chose, goes back to standard from the G
       const refused = new Promise<any>(r => v.ws.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === 'proposal-result') r(m); }));
       v.ws.send(JSON.stringify({ t: 'fusion', action: 'approve', id }));
       assert.match((await refused).error, /güncellendi/);
+      // Extensions installed after a proposal were never checked on it: it cannot be chosen.
+      const fresh = (await propose(data, copy())).id!;
+      mkdirSync(join(data, 'extensions'), { recursive: true });
+      writeFileSync(join(data, 'extensions', 'initiative.json'), JSON.stringify(await readExtension('examples/initiative')));
+      const refused2 = new Promise<any>(r => v.ws.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === 'proposal-result') r(m); }));
+      v.ws.send(JSON.stringify({ t: 'fusion', action: 'approve', id: fresh }));
+      assert.match((await refused2).error, /eklentiler/);
       v.ws.close();
     } finally { const g = new Promise(r => again.once('exit', r)); again.kill('SIGTERM'); await g; }
   } catch (e) { throw new Error(String(e) + '\n' + err.slice(-2000)); }

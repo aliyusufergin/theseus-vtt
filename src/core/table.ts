@@ -389,7 +389,18 @@ export class Table {
       .map(l => ({ name: l.source.manifest.name, v: this.state.installed[l.source.manifest.name], slot: l.source.manifest.slot === 'main' ? 'main' : 'side', ui: l.source.ui! }));
   }
 
-  close() { if (this.sinceSnapshot > 0) this.store.snapshot(this.state, this.seq); }
+  /**
+   * After close nothing is written any more: work still under way (an async command, an approval) fails
+   * instead of writing to a log another process (a fused build, the standard one coming back) now owns.
+   */
+  close() {
+    if (this.closed) return;
+    if (this.sinceSnapshot > 0) this.store.snapshot(this.state, this.seq);
+    this.closed = true;
+    const store = this.store, refuse = () => { throw new Error('masa kapandı; yazılmadı'); };
+    this.store = new Proxy(store, { get: (t, k) => (k === 'append' || k === 'truncate' || k === 'snapshot' ? refuse : (t as any)[k]) });
+  }
+  private closed = false;
 
   /** Uncopied readers for `see` rules, one per extension: they are asked about every record. */
   private seeReaders = new Map<string, Reader>();

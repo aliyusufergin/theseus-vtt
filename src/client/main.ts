@@ -245,7 +245,7 @@ function showFusions(f: { list: BuildMeta[]; fused: string | null }) {
     };
     no.onclick = () => ws?.send(JSON.stringify({ t: 'fusion', action: 'reject', id: b.id }));
     // Checked against an older Theseus: only a new check (a new proposal) can make it runnable again.
-    if (/güncellendi/.test(b.reason ?? '')) actions.append(no); else actions.append(run, no, warn);
+    if (/güncellendi|değişti/.test(b.reason ?? '')) actions.append(no); else actions.append(run, no, warn);
     el.append(what, checked, table, actions);
     items.push(el);
   }

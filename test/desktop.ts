@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { Fusions } from '../src/server/fusion.ts';
 import { _electron as electron, chromium, type ElectronApplication } from 'playwright';
 
 const temps: string[] = [];
@@ -113,7 +114,10 @@ try {
   const add = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) add(p); else files[relative(resolve('.'), p).split('\\').join('/')] = readFileSync(p).toString('base64'); } };
   add(resolve('dist', 'server')); add(resolve('dist', 'client')); add(resolve('extensions'));
   const { gmKey } = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
-  const sent = await (await fetch(`http://127.0.0.1:${port}/fusion`, { method: 'POST', headers: { authorization: 'Bearer ' + gmKey }, body: JSON.stringify({ files, meta: { exts: [], check: { scenarios: 1, failed: 0, e2e: true }, bench: [] } }) })).json();
+  const sent = await (await fetch(`http://127.0.0.1:${port}/fusion`, { method: 'POST', headers: { authorization: 'Bearer ' + gmKey }, body: JSON.stringify({ files, meta: {
+    exts: Fusions.installedNow(resolve('extensions'), dataDir).map(s => ({ name: s.split(' ')[0], version: s.split(' ')[1] })),
+    check: { scenarios: 1, failed: 0, e2e: true }, bench: [], standard: Fusions.standardId(resolve('dist/server/main.js')),
+  } }) })).json();
   assert.ok(sent.id, JSON.stringify(sent));
   // A confirm() opens a native dialog, which brings down Electron with no screen (--ozone-platform=headless): answer it in the page.
   await gm.evaluate(() => { window.confirm = () => true; });
