@@ -16,7 +16,9 @@ import { startServer } from '../src/server/server.ts';
 // Every folder this run makes is removed when it ends, pass or fail.
 const temps: string[] = [];
 const mkdtempSync = (prefix: string) => { const d = mkdtemp(prefix); temps.push(d); return d; };
-process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const children: { kill(sig?: NodeJS.Signals): boolean }[] = [];
+// A build still running would keep writing into its folder: stop it first.
+process.on('exit', () => { for (const c of children) c.kill('SIGKILL'); for (const d of temps) rmSync(d, { recursive: true, force: true, maxRetries: 3 }); });
 // The agent CLI's fake tables and screenshots go here too (THESEUS_TMP), so they are removed with it.
 process.env.THESEUS_TMP = mkdtempSync(join(tmpdir(), 'theseus-e2e-tmp-'));
 const dataDir = mkdtempSync(join(tmpdir(), 'theseus-e2e-'));
@@ -25,12 +27,15 @@ const BUILD = process.env.THESEUS_BUILD ? resolve(process.env.THESEUS_BUILD) : u
 interface Served { port: number; ids: { gmKey: string; joinKey: string }; close(): Promise<void>; exited?: Promise<number | null> }
 
 /** The table: this build in this process, or THESEUS_BUILD's server as its own process (seen only from outside). */
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => process.exit(128 + (sig === 'SIGINT' ? 2 : 15))); // so 'exit' handlers run
+
 async function serve(port: number, fused = false): Promise<Served> {
   if (!BUILD) return startServer({ ...opts, port });
   // fused: as the table runs it after the GM chose it (host.ts), which gives the GM the way back and refuses
   // extension installs; the steps before the last run it as a plain server, so they can install and roll back.
   const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions'), ...(fused ? ['--fused', 'e2e'] : [])], { stdio: ['ignore', 'ignore', 'inherit'] });
   const exited = new Promise<number | null>(r => proc.once('exit', r));
+  children.push(proc); // a failed step must not leave the build running
   const file = join(dataDir, 'server.json');
   await until(() => existsSync(file), 'the build started', 20000);
   const keys = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
@@ -289,7 +294,7 @@ step('GM hepsini açtı: tokenlar ve haritanın tamamı Bora\'ya geldi');
 // A throwing extension, proposed and installed while everyone is connected; then rolled back in one click.
 // Not execFileSync: the server runs in this process and must keep answering.
 const { execFile } = await import('node:child_process');
-const propose = (folder: string) => new Promise<string>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', folder, '--data', dataDir], (e, out) => e ? rej(e) : res(out)));
+const propose = (folder: string) => new Promise<string>((res, rej) => void children.push(execFile('node', ['dist/agent/cli.js', 'propose', folder, '--data', dataDir], (e, out) => e ? rej(e) : res(out))));
 await propose('test/fixtures/bad');
 await gm.waitForSelector('.proposal');
 await gm.locator('.proposal button', { hasText: 'Kur' }).click();
@@ -364,7 +369,7 @@ const file = join(mkdtempSync(join(tmpdir(), 'theseus-export-')), (await downloa
 await (await download).saveAs(file);
 assert.match(file, /masa-\d{12}\.theseus\.json$/);
 const otherData = join(mkdtempSync(join(tmpdir(), 'theseus-other-')), 'oyun'), otherExt = mkdtempSync(join(tmpdir(), 'theseus-noext-'));
-const imported = await new Promise<string>((res, rej) => execFile('node', ['dist/server/import.js', file, '--data', otherData, '--extensions', otherExt], (e, out) => e ? rej(e) : res(out)));
+const imported = await new Promise<string>((res, rej) => void children.push(execFile('node', ['dist/server/import.js', file, '--data', otherData, '--extensions', otherExt], (e, out) => e ? rej(e) : res(out))));
 assert.match(imported, /açıldı/);
 const gmView = await gm.evaluate(() => (window as any).theseus.state), boraView = await fresh.evaluate(() => (window as any).theseus.state);
 const srv2 = await startServer({ ...opts, dataDir: otherData, extDir: otherExt });
@@ -389,7 +394,7 @@ await srv2.close();
 step('GM tarayıcıdan dışa aktardı; dosya, hiç yerleşik eklentisi olmayan başka bir kuruluma açıldı: GM ve Bora masayı aynı gördü, eklentiler dosyadan geldi, canavar canı yine Bora\'ya ulaşmadı');
 
 // The agent's UI check: each scenario's table opened in a headless browser as the GM and the players.
-const uiOut = await new Promise<string>(res => execFile('node', ['dist/agent/cli.js', 'test', 'test/fixtures/ui-throws', 'test/fixtures/marker', '--json'], (_e, out) => res(out)));
+const uiOut = await new Promise<string>(res => void children.push(execFile('node', ['dist/agent/cli.js', 'test', 'test/fixtures/ui-throws', 'test/fixtures/marker', '--json'], (_e, out) => res(out))));
 const looks = JSON.parse(uiOut) as { ext: string; name: string; ok: boolean; error?: string; ui?: { user: string; errors: string[]; panel: boolean; drew: boolean; shot: string }[] }[];
 const [quiet, broke, marker] = looks;
 assert.ok(quiet.ok && quiet.ui!.every(l => l.panel && !l.drew && !l.errors.length), 'ui-throws without a note: panel shown, no errors');

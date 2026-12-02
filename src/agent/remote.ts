@@ -17,6 +17,14 @@ type Exts = Record<string, Record<string, Record<string, Rec>>>;
 interface Conn { ws: WebSocket; state: Projection; waits: Map<number, (m: any) => void>; welcome: Promise<any> }
 export interface Status { name: string; version: string; status: string; reason?: string }
 
+/** Servers started and not yet closed: if this process ends early (a failure, Ctrl-C), they and their folders go with it. */
+const running = new Map<ChildProcess, string>();
+process.on('exit', () => {
+  for (const p of running.keys()) p.kill('SIGKILL');
+  for (const d of running.values()) rmSync(d, { recursive: true, force: true, maxRetries: 3 });
+});
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.once(sig, () => process.exit(128 + (sig === 'SIGINT' ? 2 : 15)));
+
 export class RemoteTable implements FakeTable {
   readonly gm: User = { id: 'gm', name: 'GM', role: 'gm' };
   readonly problems: string[] = [];
@@ -42,7 +50,9 @@ export class RemoteTable implements FakeTable {
       { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
     let err = '';
     proc.stderr!.on('data', b => { err += b; });
+    running.set(proc, dir);
     const exited = new Promise<number | null>(r => proc.once('exit', r));
+    void exited.then(() => running.delete(proc));
     const file = join(dir, 'server.json');
     for (const end = Date.now() + 15000; !existsSync(file);) {
       if (Date.now() > end || await Promise.race([exited.then(() => true), new Promise(r => setTimeout(() => r(false), 50))])) {

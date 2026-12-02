@@ -4,6 +4,10 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Fixed
+
+- Stopping `npm run test:e2e` or `npm run fuse -- check` part way (a failure, Ctrl-C or `kill`) no longer leaves a test server running or its temporary folder behind.
+
 ## [0.1.0] - 2026-12-02
 
 First public version.
