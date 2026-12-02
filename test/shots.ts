@@ -32,6 +32,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2000" height="1400">
 const png = await sharp(Buffer.from(svg)).png().toBuffer();
 
 const data = mkdtempSync(join(tmpdir(), 'shots-'));
+process.on('exit', () => rmSync(data, { recursive: true, force: true }));
 const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: data, extDir: 'extensions', clientDir: 'dist/client' });
 const base = `http://127.0.0.1:${srv.port}/`;
 const gmUser: User = { id: 'gm', name: 'GM', role: 'gm' };
@@ -73,4 +74,4 @@ try {
   await shrink('gm.png', await gm.screenshot(), 1600);
   await shrink('phone.png', await phone.screenshot(), 540);
   console.log('wrote', join(out, 'gm.png'), join(out, 'phone.png'));
-} finally { await browser.close(); await srv.close(); rmSync(data, { recursive: true, force: true }); }
+} finally { await browser.close(); await srv.close(); }

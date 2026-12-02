@@ -22,7 +22,7 @@ const args = process.argv.slice(2);
 const BASELINE = 'bench/baseline.json';
 
 // What is measured. `floor`: a difference smaller than this is noise whatever the ratio.
-interface Metric { label: string; unit: 'ms' | 'KB'; floor: number }
+interface Metric { label: string; unit: 'ms' | 'KB' | 'adet'; floor: number }
 const METRICS: Record<string, Metric> = {
   mapLoad: { label: 'Harita yükleme (8000 px)', unit: 'ms', floor: 150 },
   fogReveal: { label: 'Sis açma (1500 px alan)', unit: 'ms', floor: 30 },
@@ -36,6 +36,7 @@ const METRICS: Record<string, Metric> = {
   reachP95: { label: 'İşlemin 5 oyuncuya ulaşması (p95)', unit: 'ms', floor: 5 },
   frameGm: { label: 'Sürükleme, dizüstü: p95 kare', unit: 'ms', floor: 6 },
   framePhone: { label: 'Sürükleme, telefon (CPU 4×): p95 kare', unit: 'ms', floor: 8 },
+  phoneTiles: { label: 'Telefonun indirdiği karo (bütün harita)', unit: 'adet', floor: 4 }, // each is ~1 MB of memory once decoded
 };
 const RATIO = 1.3; // slower by more than 30% (and more than the floor) is a regression
 const out: Record<string, number> = {};
@@ -46,6 +47,7 @@ const say = (s: string) => process.stderr.write(s + '\n');
 const temps: string[] = [];
 const temp = (prefix: string) => { const d = mkdtempSync(join(tmpdir(), prefix)); temps.push(d); return d; };
 process.on('exit', () => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+process.on('SIGINT', () => process.exit(130)); // Ctrl-C too
 
 async function mapImage(seed: number, size = 8000) {
   const n = 800, noise = Buffer.alloc(n * n * 3);
@@ -177,8 +179,11 @@ async function served() {
       const ctx = await browser.newContext({ ...devices['Pixel 7'], hasTouch: false });
       await ctx.addInitScript(t => localStorage.setItem('theseus:token', t), joined[1].token);
       const phone = await ctx.newPage();
+      const fetched = new Set<string>();
+      phone.on('request', r => { if (r.url().includes('/asset')) fetched.add(r.url()); });
       await phone.goto(base);
       out.framePhone = await frames(phone, 'Bora', 4);
+      out.phoneTiles = fetched.size;
     } finally { await browser.close(); }
   } finally { await srv.close(); }
 }
@@ -191,7 +196,7 @@ const machine = `${cpus()[0]?.model.trim()} ×${cpus().length}, Node ${process.v
 let base: { machine: string; date: string; results: Record<string, number> } | undefined;
 try { base = JSON.parse(readFileSync(BASELINE, 'utf8')); } catch { /* none yet */ }
 const same = base?.machine === machine;
-const fmt = (v: number | undefined, m: Metric) => v === undefined ? '—' : `${v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : v.toFixed(0)} ${m.unit}`;
+const fmt = (v: number | undefined, m: Metric) => v === undefined ? '—' : `${m.unit === 'adet' || v >= 10 ? v.toFixed(0) : v < 1 ? v.toFixed(2) : v.toFixed(1)} ${m.unit}`;
 const slower: string[] = [];
 console.log(`\n${'Ölçüm'.padEnd(42)}${'şimdi'.padStart(10)}${'kayıtlı'.padStart(10)}`);
 for (const [k, m] of Object.entries(METRICS)) {
@@ -203,7 +208,9 @@ for (const [k, m] of Object.entries(METRICS)) {
 console.log(`\nMakine: ${machine}`);
 if (args.includes('--save')) {
   mkdirSync('bench', { recursive: true });
-  writeFileSync(BASELINE, JSON.stringify({ machine, date: new Date().toISOString().slice(0, 10), results: Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Number(v.toFixed(3))])) }, null, 2) + '\n');
+  // What was not measured this time (--no-browser) keeps its saved number, if it was saved on this machine.
+  const results = { ...(same ? base!.results : {}), ...Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Number(v.toFixed(3))])) };
+  writeFileSync(BASELINE, JSON.stringify({ machine, date: new Date().toISOString().slice(0, 10), results }, null, 2) + '\n');
   console.log(`Kaydedildi: ${BASELINE}`);
 } else if (!base) console.log(`Kayıtlı sonuç yok; kaydetmek için: npm run bench -- --save`);
 else if (!same) console.log(`Kayıtlı sonuçlar başka bir makinede alınmış (${base.machine}, ${base.date}); karşılaştırma yalnızca fikir verir.`);

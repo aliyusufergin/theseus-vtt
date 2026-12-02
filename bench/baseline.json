@@ -2,17 +2,18 @@
   "machine": "Intel(R) N150 ×4, Node 22.22.1",
   "date": "2026-12-02",
   "results": {
-    "mapLoad": 1040.399,
-    "fogReveal": 54.76,
-    "move": 0.083,
-    "moveLate": 0.05,
-    "view": 0.682,
-    "viewSize": 106.554,
-    "tileAllowed": 0.101,
-    "restart": 25.506,
-    "reach": 1.238,
-    "reachP95": 1.568,
+    "mapLoad": 1236.401,
+    "fogReveal": 66.206,
+    "move": 0.12,
+    "moveLate": 0.067,
+    "view": 0.546,
+    "viewSize": 106.686,
+    "tileAllowed": 0.102,
+    "restart": 27.697,
+    "reach": 1.232,
+    "reachP95": 1.92,
     "frameGm": 16.7,
-    "framePhone": 16.8
+    "framePhone": 16.8,
+    "phoneTiles": 5
   }
 }

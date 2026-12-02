@@ -33,7 +33,7 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
     el.style.display = me.role === 'gm' ? '' : 'none';
     fog = s.fog?.state;
     on.checked = !!fog?.on;
-    masked.set(Object.fromEntries(Object.entries(s.fogtiles ?? {}).map(([id, t]) => [id, { x: t.left, y: t.top, w: t.w, h: t.h, asset: t.asset, rev: '' }])));
+    masked.set(Object.fromEntries(Object.entries(s.fogtiles ?? {}).map(([id, t]) => [id, { x: t.left, y: t.top, w: t.w, h: t.h, asset: t.asset, rev: '', scale: t.scale }])));
     map?.redraw();
   });
   on.onchange = () => table.command('enable', { on: on.checked }).then(say);
@@ -47,7 +47,7 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
     // Below tokens (z 10): a player's own token stays visible even inside fog.
     offLayer = m.addLayer(5, (g, view) => {
       const gm = table.me?.role === 'gm';
-      if (!gm) masked.draw(g);
+      if (!gm) masked.draw(g, view, m.scene()?.overview);
       if (fog?.on) {
         const bits = Uint8Array.from(atob(fog.bits), c => c.charCodeAt(0));
         g.fillStyle = gm ? 'rgba(0,0,0,.45)' : '#111';

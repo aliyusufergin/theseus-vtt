@@ -5,29 +5,58 @@ import type { MapTile, Scene } from './rules.ts';
 
 export interface View { x: number; y: number; scale: number } // world point at the canvas's top-left, and pixels per world unit
 export interface PointerInfo { type: 'down' | 'move' | 'up'; x: number; y: number; id: number }
-/** Images placed in map coordinates, loaded as they appear and released as they go. Also used by fog. */
+/**
+ * Map images in map coordinates (full tiles, and overview tiles with `scale` < 1), loaded only when
+ * they are in view and released when they have been out of view for a while. Zoomed out, the
+ * overview is drawn instead of the full tiles, so a phone never holds a whole large map in memory.
+ * Also used by fog for its masked tiles.
+ */
 export function tileCache(table: TableUi, onLoad: () => void, disposed: () => boolean) {
-  const have = new Map<string, { t: MapTile; bmp?: ImageBitmap }>();
-  let latest: Record<string, MapTile> = {}, retry = 0;
+  interface Entry { t: MapTile; bmp?: ImageBitmap; loading?: boolean; used: number }
+  const have = new Map<string, Entry>();
+  let retry = 0, clock = 0;
+  const load = (id: string, e: Entry) => {
+    e.loading = true;
+    table.asset(e.t.asset).then(b => createImageBitmap(b)).then(bmp => {
+      if (disposed() || have.get(id) !== e) bmp.close(); else { e.bmp = bmp; e.loading = false; onLoad(); }
+    }).catch(err => {
+      // A failed download (network blip, phone asleep) is tried again shortly.
+      console.error('tile', id, err);
+      e.loading = false;
+      if (!retry && !disposed()) retry = window.setTimeout(() => { retry = 0; onLoad(); }, 3000);
+    });
+  };
   return {
     set(next: Record<string, MapTile>) {
-      latest = next;
       for (const [id, e] of have) if (next[id]?.asset !== e.t.asset) { e.bmp?.close(); have.delete(id); }
-      for (const [id, t] of Object.entries(next)) {
-        if (have.has(id)) continue;
-        const e: { t: MapTile; bmp?: ImageBitmap } = { t };
-        have.set(id, e);
-        table.asset(t.asset).then(b => createImageBitmap(b)).then(bmp => {
-          if (disposed() || have.get(id) !== e) bmp.close(); else { e.bmp = bmp; onLoad(); }
-        }).catch(err => {
-          // A failed download (network blip, phone asleep) is tried again shortly.
-          console.error('tile', id, err);
-          if (have.get(id) === e) have.delete(id);
-          if (!retry && !disposed()) retry = window.setTimeout(() => { retry = 0; this.set(latest); }, 3000);
-        });
-      }
+      for (const [id, t] of Object.entries(next)) if (!have.has(id)) have.set(id, { t, used: 0 });
     },
-    draw(g: CanvasRenderingContext2D) { for (const { t, bmp } of have.values()) if (bmp) g.drawImage(bmp, t.x, t.y, t.w, t.h); },
+    /**
+     * Draw what is in view (the context is already in map coordinates), loading what is missing.
+     * overview: the scene's overview scale, if it has one (every cache of a scene must choose alike).
+     */
+    draw(g: CanvasRenderingContext2D, view: View, overview?: number) {
+      clock++;
+      const dpr = devicePixelRatio || 1, w = g.canvas.width / dpr / view.scale, h = g.canvas.height / dpr / view.scale;
+      const m = 0.25; // load a little beyond the edges, so panning finds tiles ready
+      const x0 = view.x - w * m, y0 = view.y - h * m, x1 = view.x + w * (1 + m), y1 = view.y + h * (1 + m);
+      const inView = (t: MapTile) => !(t.x >= x1 || t.y >= y1 || t.x + t.w <= x0 || t.y + t.h <= y0);
+      const coarse = [...have].filter(([, e]) => (e.t.scale ?? 1) < 1 && inView(e.t));
+      const full = [...have].filter(([, e]) => (e.t.scale ?? 1) === 1 && inView(e.t));
+      // Full tiles once an overview pixel would cover more than about 1.6 CSS pixels. Not device pixels:
+      // on a sharp phone screen that would switch to full tiles while dozens of them are in view.
+      const fine = !overview || view.scale > overview * 1.6;
+      // Zooming in, the overview stays underneath until the full tiles have arrived.
+      const show = fine ? (full.some(([, e]) => !e.bmp) ? [...coarse, ...full] : full) : coarse;
+      for (const [id, e] of show) {
+        e.used = clock;
+        if (e.bmp) g.drawImage(e.bmp, e.t.x, e.t.y, e.t.w, e.t.h);
+        else if (!e.loading && !retry && (!fine || (e.t.scale ?? 1) === 1)) load(id, e);
+      }
+      // Keep a few screens' worth of tiles out of view (decoded tiles cost 1 MB each), oldest go first.
+      const kept = [...have.values()].filter(e => e.bmp && e.used < clock).sort((a, b) => b.used - a.used);
+      for (const e of kept.slice(48)) { e.bmp!.close(); e.bmp = undefined; }
+    },
   };
 }
 
@@ -77,7 +106,7 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
   function draw(c: CanvasRenderingContext2D, from: number, to: number) {
     const dpr = devicePixelRatio || 1;
     c.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, -view.x * view.scale * dpr, -view.y * view.scale * dpr);
-    if (scene && from === -Infinity) tiles.draw(c);
+    if (scene && from === -Infinity) tiles.draw(c, view, scene.overview);
     for (const l of layers) if (l.z >= from && l.z < to) { c.save(); try { l.draw(c, view); } catch (e) { console.error(e); } c.restore(); }
   }
 

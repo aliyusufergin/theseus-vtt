@@ -4,9 +4,15 @@
 import type { Ctx } from '../../src/core/table.ts';
 
 export const TILE = 512;
-export interface Scene { width: number; height: number; grid: number; tile: number; rev: string }
-/** rev: the scene this tile belongs to, so a visibility rule can refuse tiles of a scene it has not caught up with. */
-export interface MapTile { x: number; y: number; w: number; h: number; asset: string; rev: string }
+/** Maps larger than this (either side) also get an overview at OVERVIEW scale, for zoomed-out views. */
+export const OVERVIEW_ABOVE = 2048, OVERVIEW = 0.25;
+/** overview: the scale of the overview tiles, if this map has them. */
+export interface Scene { width: number; height: number; grid: number; tile: number; rev: string; overview?: number }
+/**
+ * rev: the scene this tile belongs to, so a visibility rule can refuse tiles of a scene it has not caught up with.
+ * scale: overview tiles only: the tile image's pixels per map pixel (full tiles have none, meaning 1).
+ */
+export interface MapTile { x: number; y: number; w: number; h: number; asset: string; rev: string; scale?: number }
 
 const gmOnly = (ctx: Ctx) => (ctx.user.role === 'gm' ? null : { error: 'Bunu sadece GM yapabilir' });
 
@@ -17,16 +23,17 @@ export default {
       const asset = String(a?.asset);
       if (!/^[0-9a-f]{64}$/.test(asset)) return { error: 'Geçersiz görsel' };
       let cut;
-      try { cut = await ctx.images.tile(asset, TILE); } catch { return { error: 'Görsel okunamadı' }; }
+      try { cut = await ctx.images.tile(asset, TILE, { overview: OVERVIEW, overviewAbove: OVERVIEW_ABOVE }); } catch { return { error: 'Görsel okunamadı' }; }
       const old = ctx.get('scene', 'current') as Scene | undefined;
       const rev = ctx.newId(), keep = new Set<string>();
       for (const t of cut.tiles) {
-        const id = `${t.col}-${t.row}`; keep.add(id);
-        ctx.put('tiles', id, { x: t.x, y: t.y, w: t.w, h: t.h, asset: t.asset, rev } satisfies MapTile);
+        const id = t.scale < 1 ? `o${t.col}-${t.row}` : `${t.col}-${t.row}`; keep.add(id);
+        ctx.put('tiles', id, { x: t.x, y: t.y, w: t.w, h: t.h, asset: t.asset, rev, ...(t.scale < 1 ? { scale: t.scale } : {}) } satisfies MapTile);
       }
       for (const { id } of ctx.list('tiles')) if (!keep.has(id)) ctx.del('tiles', id);
       ctx.put('source', 'current', { asset }, { visibleTo: [] });
-      ctx.put('scene', 'current', { width: cut.width, height: cut.height, grid: old?.grid ?? 0, tile: TILE, rev } satisfies Scene);
+      const overview = cut.tiles.some(t => t.scale < 1) ? { overview: OVERVIEW } : {};
+      ctx.put('scene', 'current', { width: cut.width, height: cut.height, grid: old?.grid ?? 0, tile: TILE, rev, ...overview } satisfies Scene);
     },
     setGrid(ctx: Ctx, a: { size?: number }) {
       const no = gmOnly(ctx); if (no) return no;

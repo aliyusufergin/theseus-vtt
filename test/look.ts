@@ -1,12 +1,14 @@
 // Manual look: starts a table, GM uploads a map and adds tokens, screenshots GM and phone.
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, devices } from 'playwright';
 import { startServer } from '../src/server/server.ts';
 
 const out = process.argv[2] ?? '.';
-const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: mkdtempSync(join(tmpdir(), 'look-')), extDir: 'extensions', clientDir: 'dist/client' });
+const temp = mkdtempSync(join(tmpdir(), 'look-'));
+process.on('exit', () => rmSync(temp, { recursive: true, force: true }));
+const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: temp, extDir: 'extensions', clientDir: 'dist/client' });
 const base = `http://127.0.0.1:${srv.port}/`;
 const browser = await chromium.launch();
 const gm = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();

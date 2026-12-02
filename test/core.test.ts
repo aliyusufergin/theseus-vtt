@@ -246,6 +246,86 @@ test('fog: a player gets only fully revealed map pieces and tokens; owners keep 
   t.close();
 });
 
+test('a large map gets an overview; no fogged pixel reaches a player through it, neither from inside a tile nor from the next one', async () => {
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  const sharp = (await import('sharp')).default;
+  // 3001×600: black up to x 1024, white to 2048, red to 2560, white beyond. Overview tiles span 2048 map
+  // pixels; the last one is 953 wide, so shrinking it is not a whole factor and mixes neighbouring pixels.
+  const png = await sharp({ create: { width: 3001, height: 600, channels: 3, background: '#000' } }).composite([
+    { input: { create: { width: 1024, height: 600, channels: 3, background: '#fff' } }, left: 1024, top: 0 },
+    { input: { create: { width: 512, height: 600, channels: 3, background: '#f00' } }, left: 2048, top: 0 },
+    { input: { create: { width: 441, height: 600, channels: 3, background: '#fff' } }, left: 2560, top: 0 },
+  ]).png().toBuffer();
+  await t.command(gm, 'map', 'setMap', { asset: (assets.put(png) as { hash: string }).hash });
+  await t.command(gm, 'map', 'setGrid', { size: 64 });
+  const scene = t.projection(bora).map.scene as Record<string, any>;
+  assert.equal(scene.current.overview, 0.25);
+  const all = t.projection(gm).map.tiles as Record<string, any>;
+  assert.deepEqual(Object.keys(all).filter(id => id.startsWith('o')).sort(), ['o0-0', 'o1-0']);
+  assert.equal(Object.keys(all).length, 12 + 2);
+  const pixels = async (hash: string) => { const { data, info } = await sharp(assets.get(hash)!.buf).raw().toBuffer({ resolveWithObject: true }); return { data, ch: info.channels }; };
+
+  await t.command(gm, 'fog', 'enable', { on: true });
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1024, h: 600 });
+  let pb = t.projection(bora);
+  const masked = (pb.fog.fogtiles as Record<string, any>)['o0-0'];
+  assert.ok(masked && masked.scale === 0.25, 'the half-revealed overview tile comes masked');
+  const m = await pixels(masked.asset);
+  let brightest = 0; for (let i = 0; i < m.data.length; i += m.ch) brightest = Math.max(brightest, m.data[i], m.data[i + 1], m.data[i + 2]); // colour, not alpha
+  assert.ok(brightest < 10, `the white fogged area must not bleed into the revealed black (brightest ${brightest})`);
+  assert.ok(!(pb.map.tiles as Record<string, any>)['o0-0'] && !(pb.map.tiles as Record<string, any>)['o1-0'], 'no overview tile goes plain');
+
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 2048, h: 600 });
+  pb = t.projection(bora);
+  const plain = (pb.map.tiles as Record<string, any>)['o0-0'];
+  assert.ok(plain, 'the overview tile is fully revealed now');
+  const p = await pixels(plain.asset);
+  let reddest = 0; for (let i = 0; i < p.data.length; i += p.ch) reddest = Math.max(reddest, p.data[i] - p.data[i + 1]);
+  assert.ok(reddest < 10, `the fogged red beyond the tile must not bleed into it (reddest ${reddest})`);
+  // Red revealed next to fogged white, inside the uneven last tile: no white may tint the red.
+  await t.command(gm, 'fog', 'reveal', { x: 2048, y: 0, w: 512, h: 600 });
+  pb = t.projection(bora);
+  const edge = (pb.fog.fogtiles as Record<string, any>)['o1-0'];
+  assert.ok(edge, 'the last overview tile comes masked');
+  const e = await pixels(edge.asset);
+  let tint = 0; for (let i = 0; i < e.data.length; i += e.ch) tint = Math.max(tint, e.data[i + 1], e.data[i + 2]);
+  assert.ok(tint < 10, `the fogged white must not tint the revealed red (green/blue up to ${tint})`);
+  for (const h of new Set(JSON.stringify(t.projection(gm)).match(/[0-9a-f]{64}/g) ?? [])) assert.equal(t.seesAsset(bora, h), JSON.stringify(pb).includes(h));
+  t.close();
+});
+
+test('two JPEG maps that differ only under the fog look exactly the same to a player, pixel for pixel', async () => {
+  const sharp = (await import('sharp')).default;
+  const { Assets } = await import('../src/core/assets.ts');
+  // 3001×700, revealed up to x 1000 and y 350 (not on JPEG block edges); beyond that, different noise per map.
+  const W = 3001, H = 700;
+  const seen = async (seed: number) => {
+    const raw = Buffer.alloc(W * H * 3);
+    for (let i = 0; i < raw.length; i++) { const p = Math.floor(i / 3), x = p % W, y = Math.floor(p / W); raw[i] = x < 1000 && y < 350 ? 90 + ((x + y) & 31) : ((x * seed + y * 31 + (i % 3) * 77) % 256); }
+    const d = dir(), assets = new Assets(d), t = new Table(new Store(d), { assets });
+    for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+    const jpg = await sharp(raw, { raw: { width: W, height: H, channels: 3 } }).jpeg({ quality: 90 }).toBuffer();
+    await t.command(gm, 'map', 'setMap', { asset: (assets.put(jpg) as { hash: string }).hash });
+    await t.command(gm, 'map', 'setGrid', { size: 50 });
+    await t.command(gm, 'fog', 'enable', { on: true });
+    await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 350 });
+    const p = t.projection(bora), images: Record<string, Buffer> = {};
+    for (const [coll, recs] of [['tiles', p.map.tiles], ['fogtiles', p.fog.fogtiles]] as const) {
+      for (const [id, r] of Object.entries((recs ?? {}) as Record<string, any>)) images[coll + ':' + id] = (await sharp(assets.get(r.asset)!.buf).raw().toBuffer());
+    }
+    t.close();
+    return images;
+  };
+  const a = await seen(3), b = await seen(11);
+  assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort());
+  assert.ok(Object.keys(a).some(k => k.startsWith('fogtiles:o')), 'an overview tile is among them');
+  for (const k of Object.keys(a)) assert.ok(a[k].equals(b[k]), `${k}: the player's pixels depend on what is under the fog`);
+});
+
 test('reactions: an extension can respond to another one\'s change; clients hear about both together', async () => {
   const t = await table();
   await t.install(ext('echo', `export default { reactTo: ['dice'], react(ctx, ch) { if (ch.ext === 'dice') ctx.put('seen', 'last', ch.ops.length); } }`));

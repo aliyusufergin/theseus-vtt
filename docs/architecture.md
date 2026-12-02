@@ -33,8 +33,12 @@ browser (GM, players)                          server (Node)
 
 ## Images (`src/core/images.ts`)
 
-- Large maps are cut into 512 px tiles.
+- Large maps are cut into 512 px tiles. Maps larger than 2048 px also get an overview at a quarter of the resolution.
+- Browsers load only the tiles in view. When zoomed out they use the overview, so a phone never holds a whole large map in memory.
 - Under fog, a partly revealed tile is replaced for players by a masked copy. The masking happens on the server, so fogged pixels never leave it.
+- Masks reach as far as hidden pixels leave traces:
+  - Each overview tile is shrunk from its own region only. On a downscaled tile, masks reach a few pixels further, because shrinking mixes neighbouring pixels.
+  - On a JPEG tile, a mask covers every 16×16 compression block that holds a fogged pixel. So the edge of a revealed area can look up to 16 px darker than the cells say.
 - Image work runs in libvips (sharp), in parallel, off the JavaScript thread.
 
 ## Extensions (`extensions/`, `src/server/extensions.ts`)

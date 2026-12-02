@@ -3,12 +3,13 @@
 // Needs cloudflared on PATH. Run: node dist/test-e2e/tunnel-check.js
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, devices } from 'playwright';
 
 const dataDir = mkdtempSync(join(tmpdir(), 'tunnel-check-'));
+process.on('exit', () => rmSync(dataDir, { recursive: true, force: true }));
 const srv = spawn('node', ['dist/server/main.js', '--port', '0', '--data', dataDir, '--tunnel'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let out = '';
 const links = await new Promise<{ gm: string; join: string }>((res, rej) => {

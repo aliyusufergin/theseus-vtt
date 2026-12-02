@@ -191,7 +191,9 @@ export class Proposals {
     // however it ended (a scenario that never returns gets the worker terminated).
     const tmp = mkdtempSync(join(tmpdir(), 'theseus-run-'));
     return new Promise(res => {
-      const w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios }, env: { ...process.env, THESEUS_TMP: tmp } });
+      let w: Worker;
+      try { w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios }, env: { ...process.env, THESEUS_TMP: tmp } }); }
+      catch (e) { rmSync(tmp, { recursive: true, force: true }); return res({ error: String((e as Error)?.message ?? e) }); }
       const timer = setTimeout(() => { w.terminate(); res({ error: `senaryolar ${ms / 1000} saniyede bitmedi` }); }, ms);
       w.once('message', m => { clearTimeout(timer); w.terminate(); res(m.error ? { error: m.error } : m.results); });
       w.once('error', e => { clearTimeout(timer); res({ error: String(e?.message ?? e) }); });

@@ -46,7 +46,12 @@ export interface Ctx extends Reader {
   del(coll: string, id: string): void;
   /** Read another extension's data (all of it, hidden records included). */
   ext(name: string): Reader;
-  images: { tile(asset: string, size: number): Promise<{ width: number; height: number; tiles: Tile[] }>; mask(asset: string, rects: Rect[]): Promise<string> };
+  images: {
+    /** Cut an image into tiles (see Images.tile), optionally also a downscaled overview. */
+    tile(asset: string, size: number, opts?: { overview?: number; overviewAbove?: number }): Promise<{ width: number; height: number; tiles: Tile[] }>;
+    /** A copy of a tile with rectangles painted black (see Images.mask). */
+    mask(asset: string, rects: Rect[], scale?: number): Promise<string>;
+  };
 }
 
 export interface SeenRecord { ext: string; coll: string; id: string; data: any }
@@ -425,8 +430,8 @@ export class Table {
       del: (coll, id) => { late(); ops.push({ op: 'del', coll, id }); },
       ext: name => this.reader(name),
       images: {
-        tile: (asset, size) => timed(() => images!.tile(asset, size)),
-        mask: (asset, rects) => timed(() => images!.mask(asset, rects)),
+        tile: (asset, size, opts) => timed(() => images!.tile(asset, size, opts)),
+        mask: (asset, rects, scale) => timed(() => images!.mask(asset, rects, scale)),
       },
     };
     return ctx;

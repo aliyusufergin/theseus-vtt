@@ -8,6 +8,14 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 - `npm run bench`: one performance check for the server, the network path and the browser, compared with saved numbers.
 
+### Changed
+
+- Large maps get a quarter-resolution overview. Browsers load only the tiles in view and use the overview when zoomed out. A player's phone showing a whole 8000 px map now decodes 16 tiles instead of 256 (about 16 MB of memory instead of 256 MB). Cutting such a map takes longer on the server (1.05 → 1.25 s on the benchmark machine).
+
+### Security
+
+- Fog masks on JPEG maps now cover every compression block that holds a fogged pixel. Before, revealed pixels next to the fog kept faint traces of what was under it.
+
 ### Fixed
 
 - Tests and benchmarks no longer leave temporary folders behind.
@@ -33,5 +41,3 @@ First public version.
 - The map keeps the layers below a changing one as a single picture; dragging on an emulated phone went from a 50 ms to a 17 ms 95th-percentile frame.
 - A two-hour session (900 records) keeps token moves at 0.08 ms and a player's full view under 1.3 ms.
 
-[Unreleased]: https://github.com/aliyusufergin/theseus-vtt/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/aliyusufergin/theseus-vtt/releases/tag/v0.1.0

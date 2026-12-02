@@ -9,7 +9,8 @@ import type { User } from '../../src/core/types.ts';
 import type { MapTile, Scene } from '../map/rules.ts';
 
 export interface FogState { on: boolean; cell: number; cols: number; rows: number; rev: string; bits: string } // bits: base64, 1 bit per cell, 1 = revealed
-export interface FogTile { left: number; top: number; w: number; h: number; asset: string } // deliberately not x/y: fog must not hide its own tiles
+/** A masked copy of a map tile; deliberately not x/y, since fog must not hide its own tiles. scale: as on the map tile (overview). */
+export interface FogTile { left: number; top: number; w: number; h: number; asset: string; scale?: number }
 
 const decoded = new WeakMap<object, Uint8Array>();
 function cells(f: FogState): Uint8Array {
@@ -76,7 +77,7 @@ async function syncTiles(ctx: Ctx, f: FogState | undefined, area?: { x: number; 
       }
     }
     if (!any) { if (had) ctx.del('fogtiles', id); continue; } // fully fogged: nothing at all
-    masks.push(ctx.images.mask(t.asset, rects).then(asset => () => ctx.put('fogtiles', id, { left: t.x, top: t.y, w: t.w, h: t.h, asset } satisfies FogTile)));
+    masks.push(ctx.images.mask(t.asset, rects, t.scale ?? 1).then(asset => () => ctx.put('fogtiles', id, { left: t.x, top: t.y, w: t.w, h: t.h, asset, ...(t.scale ? { scale: t.scale } : {}) } satisfies FogTile)));
   }
   for (const write of await Promise.all(masks)) write();
 }
