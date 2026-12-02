@@ -13,6 +13,7 @@ import { readExtensions } from './extensions.ts';
 import { Proposals } from './proposals.ts';
 import { exportTable } from './transfer.ts';
 import { BACKGROUND, backgroundRecords, Controlled } from '../core/testing.ts';
+import { Fusions, MAX_BUILD_BYTES } from './fusion.ts';
 
 const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
 
@@ -22,7 +23,15 @@ const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
  * test: a table for checks (the fusion check drives another build of this server through it): dice, clock,
  * ids and player ids under control, background records, and GM-only /test endpoints. Never for a real game.
  */
-export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table; test?: boolean }
+/**
+ * fused: this server is a fused build the table was switched to (its id); the GM sees it and a button back.
+ * onFusion: the GM chose a fused build; whoever opened the table restarts it on that build.
+ * onStandard: (fused builds) the GM asked for the standard build back; whoever opened the table restarts it.
+ */
+export interface ServerOptions {
+  port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table; test?: boolean;
+  fused?: string; onFusion?: (id: string) => void; onStandard?: () => void;
+}
 
 const HEADERS = {
   'content-security-policy': "object-src 'none'; base-uri 'none'",
@@ -51,6 +60,9 @@ export async function startServer(o: ServerOptions) {
   if (!o.existing) for (const r of await extensions()) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
   if (control) table.state.exts[BACKGROUND] = backgroundRecords();
   const proposals = new Proposals(o.dataDir, table, extensions, o.proposalMs);
+  const fusions = new Fusions(o.dataDir);
+  const standardId = Fusions.standardId(join(o.clientDir, '..', 'server', 'main.js'));
+  const fusionInfo = () => ({ list: fusions.list(), fused: o.fused ?? null });
 
   // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).
   const conns = new Map<WebSocket, { user: User; seen: Set<string> }>();
@@ -82,6 +94,7 @@ export async function startServer(o: ServerOptions) {
   table.onStatus = s => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'ext-status', ...s }); };
   const uiList = () => table.uis().map(u => ({ name: u.name, v: u.v, slot: u.slot }));
   table.onUiChange = () => { for (const ws of conns.keys()) send(ws, { t: 'exts', exts: uiList() }); };
+  const fusionsChanged = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'fusions', ...fusionInfo() }); };
   proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list(), installs: proposals.installs() }); };
   // A rollback replaced the whole state: every client starts over from a fresh view.
   table.onReset = () => { for (const [ws, c] of conns) welcome(ws, c.user); };
@@ -93,7 +106,7 @@ export async function startServer(o: ServerOptions) {
     conns.set(ws, { user, seen: keysOf(state) });
     send(ws, {
       t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
-      ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: links(), proposals: proposals.list(), installs: proposals.installs() } : {}),
+      ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: links(), proposals: proposals.list(), installs: proposals.installs(), fusions: fusionInfo() } : {}),
     });
   };
 
@@ -159,6 +172,21 @@ export async function startServer(o: ServerOptions) {
         try { r = await proposals.create(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
         catch (e) { r = { error: String((e as Error)?.message ?? e) }; }
         res.writeHead(r && typeof r === 'object' && 'error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
+      });
+      return;
+    }
+    if (path === '/fusion' && req.method === 'POST') {
+      // A fused build from an agent (npm run fuse -- propose): GM key required, it would run with full rights.
+      if (userOf(req)?.role !== 'gm') { res.writeHead(403).end(); return; }
+      const chunks: Buffer[] = []; let size = 0;
+      req.on('data', (c: Buffer) => { size += c.length; if (size > MAX_BUILD_BYTES) { res.writeHead(413).end(); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => {
+        if (res.headersSent) return;
+        let r: { id: string } | { error: string };
+        if (o.fused) r = { error: 'Masa şu an hızlandırılmış bir sürümle çalışıyor; yeni sürüm önermeden önce GM standart sürüme dönmeli' };
+        else { try { r = fusions.create(JSON.parse(Buffer.concat(chunks).toString('utf8')), standardId); } catch (e) { r = { error: String((e as Error).message) }; } }
+        if ('id' in r) fusionsChanged();
+        res.writeHead('error' in r ? 400 : 200, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r));
       });
       return;
     }
@@ -249,6 +277,20 @@ export async function startServer(o: ServerOptions) {
       }
       // Everything sent to this connection before now has been sent: a check waits on it after a command.
       if (m.t === 'sync') return send(ws, { t: 'sync', n: m.n });
+      if (m.t === 'fusion' && user.role === 'gm') {
+        const id = String(m.id ?? '');
+        if (m.action === 'standard') { if (o.fused) o.onStandard?.(); return; }
+        if (m.action === 'reject') { fusions.reject(id); return fusionsChanged(); }
+        if (m.action === 'approve') {
+          if (o.fused) return send(ws, { t: 'proposal-result', ok: false, error: 'Önce standart sürüme dön' });
+          if (!o.onFusion) return send(ws, { t: 'proposal-result', ok: false, error: 'Bu masa hızlandırılmış sürüme geçemiyor (masayı npm start ya da uygulama açmalı)' });
+          const r = fusions.approve(id, standardId);
+          if ('error' in r) return send(ws, { t: 'proposal-result', ok: false, error: r.error });
+          fusionsChanged();
+          o.onFusion(id);
+        }
+        return;
+      }
       if (m.t === 'proposal' && user.role === 'gm') {
         const id = String(m.id);
         if (m.action === 'reject') return proposals.reject(id);

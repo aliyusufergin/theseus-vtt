@@ -25,6 +25,7 @@ export class RemoteTable implements FakeTable {
   private players = new Map<string, User>();
   private conns = new Map<string, Conn>();
   private pending: Promise<unknown>[] = [];
+  private joins: Promise<unknown> = Promise.resolve();
   private raw: Exts = {};
   private n = 0;
   private constructor(private proc: ChildProcess, readonly dir: string, private base: string, private gmKey: string, private joinKey: string) {}
@@ -112,9 +113,11 @@ export class RemoteTable implements FakeTable {
       // The server numbers players p-1, p-2, … in order of joining (--test), as the fake table does.
       this.players.set(name, u = { id: `p-${this.players.size + 1}`, name, role: 'player' });
       const id = u.id;
-      this.pending.push(this.connect(id, { t: 'join', joinKey: this.joinKey, name }).then(w => {
+      // One after another: the server numbers players in the order their joins arrive.
+      this.joins = this.joins.then(() => this.connect(id, { t: 'join', joinKey: this.joinKey, name })).then(w => {
         if (w.me?.id !== id) throw new Error(`oyuncu kimliği ${id} olmalıydı, sürüm ${w.me?.id} verdi`);
-      }));
+      });
+      this.pending.push(this.joins);
     }
     return u;
   }

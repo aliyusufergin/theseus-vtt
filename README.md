@@ -99,6 +99,17 @@ The app opens full screen and returns you to the table as yourself.
 
 [`examples/initiative`](examples/initiative) is an extension a fresh agent wrote from that one sentence, using only the docs.
 
+## Speeding up the table with an agent
+
+Ask a coding agent to speed up the table. It reads [`FUSION.md`](FUSION.md) and makes a **fused build**: a copy of the server, client and installed extensions that it may change in any way, including the core.
+
+- Before you see it, every installed extension's scenarios and the end-to-end test (hidden information included) must hold on that build.
+- Your screen shows what was measured against the standard build on the same machine, and whether the check held. You choose **Bu sürümle çalıştır** (run on this build) or **Reddet** (reject).
+- While the table runs on a fused build, a bar on your screen says so, with a button back to the standard build. The desktop app's menu has the same button, and so does `npm start -- --standard`.
+- If the build crashes, the table goes back by itself.
+
+> On a fused build, keeping hidden information hidden is your responsibility, not the standard build's. The standard build itself never changes.
+
 ## How it works
 
 - **The server holds the only true state.** Browsers send commands. Extensions handle the commands on the server and write records.
@@ -123,6 +134,8 @@ npm run typecheck
 npm run ext -- test    # every extension's scenarios on the simulated table
 npm run bench          # performance, compared with the saved numbers
 npm run test:desktop   # the desktop app, driven for real (Electron)
+npm run fuse -- check <build>   # a fused build against every scenario and the end-to-end test
+npm run bench -- --build <build> # a fused build measured next to this one
 ```
 
 Benchmarks and other scripts are listed in [CONTRIBUTING.md](CONTRIBUTING.md). To write an extension by hand, read [`AGENTS.md`](AGENTS.md); it serves people as well as agents.

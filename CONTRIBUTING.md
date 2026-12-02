@@ -31,6 +31,8 @@ Run these before opening a pull request; CI runs them too.
 
 **Performance:** `npm run bench` measures the server (map loading, fog, commands and a player's view over a two-hour session, restart), the network path (a command reaching five players) and the browser (frame times while dragging, on a laptop and on an emulated phone). It compares the numbers with `bench/baseline.json` and exits with an error if something got more than 30% slower. Baselines are per machine: on a different machine the comparison is shown but not judged. After a deliberate change, save new numbers with `npm run bench -- --save` and commit them. The browser part needs Playwright's Chromium; `--no-browser` skips it. Headless Chromium has no GPU and is capped at 60 fps, so the frame numbers are a lower bound and the emulated phone is only a rough approximation.
 
+**Fused builds:** `npm run fuse -- check <build>` runs every installed extension's scenarios and the end-to-end test against another build of the server. `npm run bench -- --build <build>` measures it next to this one. [`FUSION.md`](FUSION.md) is the contract a fused build keeps.
+
 Other scripts: `node dist/test-e2e/look.js <dir>` and `look-proposal.js <dir>` save screenshots of the table and of the proposal dialog; `shots.js` regenerates the README images.
 
 ## Rules of the codebase

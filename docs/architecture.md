@@ -61,6 +61,22 @@ browser (GM, players)                          server (Node)
   3. Every approval leaves a restore point (`data/checkpoints.json`).
   4. Rolling back cuts the log to that point. What was cut is kept in `data/undone/`.
 
+## Fused builds (`FUSION.md`, `src/agent/fusion.ts`, `src/server/fusion.ts`)
+
+- **A fused build** is a folder with `dist/` and `extensions/`. It keeps the standard build's command line, protocol and data format.
+- **Checking a build** (`fuse check`) is black-box:
+  - `RemoteTable` starts the build's server with `--test` and runs every installed extension's scenarios through WebSocket and the `/test` endpoints.
+  - The end-to-end test then runs against it (`THESEUS_BUILD`).
+  - The test ends by going back to the standard build, which must open the same table and show everyone the same state.
+- **Proposing** sends the build to `POST /fusion`. It is stored in `data/builds/<id>/`; the GM's choice is `data/build.json`.
+- **Running.** `host.ts` (the standard build's code) starts the chosen build as a child process on the same port and data folder, with `--fused <id>`.
+- **Going back to standard.** In every case `host.ts` reopens the standard build and clears the choice:
+  - the child exits with code 75 (the GM's button);
+  - the child crashes or does not come up (the reason is stored);
+  - the desktop menu is used.
+
+  So the way back never depends on the build's code.
+
 ## Server and client (`src/server/`, `src/client/`)
 
 - **Server:** HTTP and WebSocket. Identity is a GM key and a join key; each player gets their own token, and a player who returns with the same name gets their old identity back. The server also handles export and import, and an optional Cloudflare tunnel.

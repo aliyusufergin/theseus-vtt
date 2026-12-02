@@ -21,7 +21,12 @@
   #export[hidden] { display: none; }
   #notices:empty, #links:empty { display: none; }
   #notices { background: #c332; padding: .4rem 1rem; }
-  #proposals:empty, #installs:empty { display: none; }
+  #proposals:empty, #installs:empty, #fusions:empty { display: none; }
+  #fusions { padding: .4rem 1rem; display: grid; gap: .6rem; }
+  .fused { background: #f59e0b33; padding: .4rem .8rem; border-radius: 6px; display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  .proposal table { border-collapse: collapse; font-size: .9rem; margin: .3rem 0; }
+  .proposal td, .proposal th { padding: .15rem .6rem .15rem 0; text-align: left; }
+  .proposal .faster { color: #16a34a; font-weight: 600; }
   #installs { padding: .3rem 1rem; font-size: .9rem; display: flex; gap: .5rem 1rem; flex-wrap: wrap; align-items: center; border-bottom: 1px solid #8884; }
   #proposals { padding: .4rem 1rem; display: grid; gap: .6rem; max-height: 60vh; overflow: auto; }
   .proposal { border: 2px solid #3b82f6; border-radius: 8px; padding: .6rem .8rem; }
@@ -51,6 +56,7 @@
 <div id="notices"></div>
 <div id="proposals"></div>
 <div id="installs"></div>
+<div id="fusions"></div>
 <div id="links"></div>
 <form id="join" hidden>
   <label>Adın: <input id="name" maxlength="40" required autocomplete="nickname"></label>

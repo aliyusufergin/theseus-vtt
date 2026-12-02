@@ -121,6 +121,20 @@ Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının
 
 Örnek, ajan yazımı bir eklenti: `examples/initiative`.
 
+## Ajanla masayı hızlandırmak
+
+Bir kodlama ajanına "masayı hızlandır" diyebilirsin. Ajan `FUSION.md`'yi okur ve **hızlandırılmış bir sürüm** yapar. Bu, sunucunun, ekranların ve kurulu eklentilerin bir kopyasıdır; ajan bu kopyayı çekirdek dahil istediği gibi değiştirebilir.
+
+1. Ajan öneriyi masaya göndermeden önce, kurulu her eklentinin bütün durumları ve uçtan uca deneme bu sürümde de tutmalı. Uçtan uca deneme gizli bilgilerin ağdan sızmadığını da kontrol eder.
+2. GM ekranının üstünde **Hızlandırılmış sürüm önerisi** kutusu çıkar. Kutuda iki şey var:
+   - Her ölçüm aynı bilgisayarda standart sürümle yan yana: harita değiştirme, masanın açılması, bir işlemin oyunculara ulaşması, sürükleme.
+   - Denetimin sonucu.
+3. **Bu sürümle çalıştır** dersen masa birkaç saniye içinde bu sürümle yeniden başlar; oyuncular kendiliğinden yeniden bağlanır. **Reddet** dersen hiçbir şey değişmez.
+
+Masa hızlandırılmış sürümle çalışırken GM ekranının üstünde bunu söyleyen bir şerit ve **Standart sürüme dön** düğmesi var. Standart sürüme dönmenin iki yolu daha var: bilgisayar uygulamasının **Masa** menüsü, ya da masayı `npm start -- --standard` ile açmak. Masada hiçbir şey kaybolmaz. Hızlandırılmış sürüm çökerse masa kendiliğinden standart sürüme döner ve kutuda nedenini yazar.
+
+**Dikkat:** hızlandırılmış sürüm çekirdeği de değiştirebilir. O sürümle çalışırken gizli bilgilerin oyunculara gitmemesinden sen sorumlusun. Standart sürüm hiç değişmez.
+
 ## Geliştirme
 
 - `npm test`: çekirdek testleri.
@@ -129,5 +143,6 @@ Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının
 - `npm run bench`: performans ölçümü; kayıtlı sonuçlarla karşılaştırır, belirgin yavaşlamada hata verir.
 - `npm run test:desktop`: bilgisayar uygulamasını gerçekten çalıştırıp dener (Electron).
 - `npm run ext -- test [klasör…]`: eklenti senaryolarını sahte masada koşar.
+- `npm run fuse -- check <klasör>` ve `npm run bench -- --build <klasör>`: hızlandırılmış bir sürümü denetler ve standart sürümle yan yana ölçer (ayrıntı `FUSION.md`'de).
 - **Eklenti yazmak:** `AGENTS.md` (ajanlar ve insanlar için).
 - Katkı: [CONTRIBUTING.md](CONTRIBUTING.md), güvenlik bildirimi: [SECURITY.md](SECURITY.md).

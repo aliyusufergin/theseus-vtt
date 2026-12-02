@@ -4,18 +4,20 @@
 //   npm run bench                 measure and compare; exits 1 if something got clearly slower
 //   npm run bench -- --save       measure and save as the new baseline
 //   npm run bench -- --no-browser skip the frame-rate part (needs Playwright's Chromium)
+//   npm run bench -- --build <dir> compare a fused build with this one, side by side (network and browser part;
+//                                 nothing is saved). --json prints the comparison as JSON.
 //
 // Numbers depend on the machine: a baseline saved on another machine is shown but not judged.
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, mkdirSync, statSync, rmSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { cpus, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import sharp from 'sharp';
 import { WebSocket } from 'ws';
 import { Table } from '../src/core/table.ts';
 import { Store } from '../src/core/store.ts';
 import { Assets } from '../src/core/assets.ts';
 import { readExtension } from '../src/server/extensions.ts';
-import { startServer } from '../src/server/server.ts';
 import type { User } from '../src/core/types.ts';
 
 const args = process.argv.slice(2);
@@ -32,6 +34,8 @@ const METRICS: Record<string, Metric> = {
   viewSize: { label: 'Bağlanınca gönderilen, 2 saat sonra', unit: 'KB', floor: 20 },
   tileAllowed: { label: 'Görsel izni', unit: 'ms', floor: 0.05 },
   restart: { label: 'Yeniden başlatma, 2 saat sonra', unit: 'ms', floor: 30 },
+  setMapNet: { label: 'Harita değiştirme, ağdan (8000 px)', unit: 'ms', floor: 150 },
+  open: { label: 'Masanın açılışı, 2 saat sonra (süreç)', unit: 'ms', floor: 150 },
   reach: { label: 'İşlemin 5 oyuncuya ulaşması (medyan)', unit: 'ms', floor: 3 },
   reachP95: { label: 'İşlemin 5 oyuncuya ulaşması (p95)', unit: 'ms', floor: 5 },
   frameGm: { label: 'Sürükleme, dizüstü: p95 kare', unit: 'ms', floor: 6 },
@@ -39,7 +43,7 @@ const METRICS: Record<string, Metric> = {
   phoneTiles: { label: 'Telefonun indirdiği karo (bütün harita)', unit: 'adet', floor: 4 }, // each is ~1 MB of memory once decoded
 };
 const RATIO = 1.3; // slower by more than 30% (and more than the floor) is a regression
-const out: Record<string, number> = {};
+let out: Record<string, number> = {};
 const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * p))];
 const say = (s: string) => process.stderr.write(s + '\n');
@@ -109,46 +113,99 @@ async function server() {
   say(`  kayıt: ${(statSync(join(d, 'log.jsonl')).size / 1024).toFixed(0)} KB`);
 }
 
-// ---- Network and browser: a served table (8000 px map, 50 tokens, fog, two hours of rolls and chat).
-async function served() {
+// ---- Network and browser: a table served by its own process (8000 px map, 50 tokens, fog, two hours of rolls
+// and chat), seen only from outside, so the same measurement fits any build of the server. It runs with --test
+// (no per-connection command limit, so the two hours can be played in seconds).
+interface Proc { port: number; gmKey: string; joinKey: string; close(): Promise<void> }
+async function launch(serverJs: string, extDir: string, dataDir: string): Promise<Proc> {
+  rmSync(join(dataDir, 'server.json'), { force: true });
+  const p = spawn(process.execPath, [serverJs, '--test', '--port', '0', '--data', dataDir, '--extensions', extDir], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const exited = new Promise(r => p.once('exit', r));
+  while (!existsSync(join(dataDir, 'server.json'))) {
+    if (p.exitCode !== null) throw new Error('sunucu açılmadı: ' + serverJs);
+    await new Promise(r => setTimeout(r, 10));
+  }
+  const keys = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
+  return { port: JSON.parse(readFileSync(join(dataDir, 'server.json'), 'utf8')).port, gmKey: keys.gmKey, joinKey: keys.joinKey, close: async () => { p.kill('SIGTERM'); await exited; } };
+}
+
+/** A connection as a browser makes it; keeps what it receives; commands resolve on their ack. */
+async function client(port: number, hello: object) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const state: Record<string, any> = {}, acks = new Map<number, (m: any) => void>();
+  let n = 0, me: any, token: string | undefined;
+  await new Promise<void>((res, rej) => {
+    ws.on('open', () => ws.send(JSON.stringify(hello)));
+    ws.on('error', rej);
+    ws.on('message', raw => {
+      const m = JSON.parse(String(raw));
+      if (m.t === 'welcome') { Object.assign(state, m.state); me = m.me; token = m.token; res(); }
+      else if (m.t === 'delta') for (const op of m.ops) { const c = ((state[op.ext] ??= {})[op.coll] ??= {}); if (op.op === 'put') c[op.id] = op.data; else delete c[op.id]; }
+      else if (m.t === 'ack') { acks.get(m.cid)?.(m); acks.delete(m.cid); }
+    });
+  });
+  return {
+    ws, state, me, token,
+    cmd: (ext: string, name: string, args: unknown) => new Promise<any>(res => { const cid = ++n; acks.set(cid, res); ws.send(JSON.stringify({ t: 'cmd', cid, ext, name, args })); }),
+  };
+}
+
+async function served(serverJs: string, extDir: string) {
   say('ağ ölçülüyor…');
-  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: temp('bench-srv-'), extDir: 'extensions', clientDir: 'dist/client' });
+  const dataDir = temp('bench-srv-');
+  let srv = await launch(serverJs, extDir, dataDir);
   const base = `http://127.0.0.1:${srv.port}/`;
   try {
-    const gm: User = { id: 'gm', name: 'GM', role: 'gm' };
-    const up = await (await fetch(base + 'asset', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: await mapImage(0) })).json();
-    await srv.table.command(gm, 'map', 'setMap', { asset: up.hash });
-    await srv.table.command(gm, 'map', 'setGrid', { size: 100 });
-    for (let i = 0; i < 45; i++) await srv.table.command(gm, 'tokens', 'add', { name: 'T' + i, x: 300 + (i % 7) * 1100, y: 300 + Math.floor(i / 7) * 1100, size: 100 });
-    const joined = ['Ayşe', 'Bora', 'Cem', 'Deniz', 'Ece'].map(n => srv.ids.join(srv.ids.joinKey, n) as { user: User; token: string });
-    for (const [i, p] of joined.entries()) await srv.table.command(p.user, 'tokens', 'add', { name: p.user.name, x: 3800 + i * 100, y: 4000, size: 100 });
-    await srv.table.command(gm, 'fog', 'enable', { on: true });
-    await srv.table.command(gm, 'fog', 'reveal', { x: 2000, y: 2000, w: 4000, h: 4000 });
+    const gm = await client(srv.port, { t: 'hello', gmKey: srv.gmKey });
+    const ok = async (c: typeof gm, ext: string, name: string, args: unknown) => { const r = await c.cmd(ext, name, args); if (!r.ok) throw new Error(`${ext}.${name}: ${r.error}`); };
+    // Three maps, the last one stays: the median of three changes.
+    const sets: number[] = [];
+    for (const seed of [1, 2, 0]) {
+      const up = await (await fetch(base + 'asset', { method: 'POST', headers: { authorization: 'Bearer ' + srv.gmKey }, body: await mapImage(seed) })).json();
+      const set = performance.now();
+      await ok(gm, 'map', 'setMap', { asset: up.hash });
+      sets.push(performance.now() - set);
+    }
+    out.setMapNet = median(sets);
+    await ok(gm, 'map', 'setGrid', { size: 100 });
+    for (let i = 0; i < 45; i++) await ok(gm, 'tokens', 'add', { name: 'T' + i, x: 300 + (i % 7) * 1100, y: 300 + Math.floor(i / 7) * 1100, size: 100 });
+    const players = [];
+    for (const n of ['Ayşe', 'Bora', 'Cem', 'Deniz', 'Ece']) players.push(await client(srv.port, { t: 'join', joinKey: srv.joinKey, name: n }));
+    for (const [i, p] of players.entries()) await ok(p, 'tokens', 'add', { name: p.me.name, x: 3800 + i * 100, y: 4000, size: 100 });
+    await ok(gm, 'fog', 'enable', { on: true });
+    await ok(gm, 'fog', 'reveal', { x: 2000, y: 2000, w: 4000, h: 4000 });
     for (let i = 0; i < 400; i++) {
-      await srv.table.command(joined[i % 5].user, 'dice', 'roll', { expr: '1d20+3' });
-      await srv.table.command(joined[i % 5].user, 'chat', 'say', { text: 'Bir mesaj, biraz uzunca olsun diye ' + i });
+      await ok(players[i % 5], 'dice', 'roll', { expr: '1d20+3' });
+      await ok(players[i % 5], 'chat', 'say', { text: 'Bir mesaj, biraz uzunca olsun diye ' + i });
     }
 
     // The GM moves a token everyone can see; how long until every player's socket has it.
-    const connect = (hello: object) => new Promise<WebSocket>((res, rej) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
-      ws.on('open', () => ws.send(JSON.stringify(hello)));
-      ws.once('message', () => res(ws)); ws.on('error', rej);
-    });
-    const gmWs = await connect({ t: 'hello', gmKey: srv.ids.gmKey });
-    const pws = await Promise.all(joined.map(p => connect({ t: 'hello', token: p.token })));
-    const id = Object.entries(srv.table.state.exts.tokens.tokens).find(([, r]) => (r.data as any).name === 'Bora')![0];
+    const id = Object.entries(gm.state.tokens.tokens).find(([, t]: any) => t.name === 'Bora')![0];
     const reach: number[] = [];
     for (let i = 0; i < 40; i++) {
-      const got = pws.map(ws => new Promise<void>(res => { const f = (raw: unknown) => { const m = JSON.parse(String(raw)); if (m.t === 'delta' && JSON.stringify(m).includes(id)) { ws.off('message', f); res(); } }; ws.on('message', f); }));
+      const got = players.map(p => new Promise<void>(res => { const f = (raw: unknown) => { const m = JSON.parse(String(raw)); if (m.t === 'delta' && JSON.stringify(m).includes(id)) { p.ws.off('message', f); res(); } }; p.ws.on('message', f); }));
       const s = performance.now();
-      gmWs.send(JSON.stringify({ t: 'cmd', cid: 'b' + i, ext: 'tokens', name: 'move', args: { id, x: 4000 + i * 10, y: 4000 } }));
+      gm.ws.send(JSON.stringify({ t: 'cmd', cid: 1e6 + i, ext: 'tokens', name: 'move', args: { id, x: 4000 + i * 10, y: 4000 } }));
       await Promise.all(got);
       reach.push(performance.now() - s);
-      await new Promise(r => setTimeout(r, 110)); // under the per-connection command limit
+      await new Promise(r => setTimeout(r, 20));
     }
     out.reach = median(reach); out.reachP95 = pct(reach, 0.95);
-    for (const ws of [gmWs, ...pws]) ws.close();
+    for (const c of [gm, ...players]) c.ws.close();
+    const boraToken = players[1].token!;
+
+    // Opening the table again after the session: process start to the GM's first view.
+    await srv.close();
+    const opens: number[] = [];
+    for (let i = 0; i < 3; i++) {
+      const s = performance.now();
+      srv = await launch(serverJs, extDir, dataDir);
+      (await client(srv.port, { t: 'hello', gmKey: srv.gmKey })).ws.close();
+      opens.push(performance.now() - s);
+      if (i < 2) await srv.close();
+    }
+    out.open = median(opens);
+    const base2 = `http://127.0.0.1:${srv.port}/`;
 
     if (args.includes('--no-browser')) return;
     say('tarayıcı ölçülüyor…');
@@ -174,22 +231,49 @@ async function served() {
         return pct(f.slice(1).map((t, i) => t - f[i]), 0.95);
       };
       const gmPage = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-      await gmPage.goto(base + '#gm=' + srv.ids.gmKey);
+      await gmPage.goto(base2 + '#gm=' + srv.gmKey);
       out.frameGm = await frames(gmPage, 'T0', 1);
       const ctx = await browser.newContext({ ...devices['Pixel 7'], hasTouch: false });
-      await ctx.addInitScript(t => localStorage.setItem('theseus:token', t), joined[1].token);
+      await ctx.addInitScript(t => localStorage.setItem('theseus:token', t), boraToken);
       const phone = await ctx.newPage();
       const fetched = new Set<string>();
       phone.on('request', r => { if (r.url().includes('/asset')) fetched.add(r.url()); });
-      await phone.goto(base);
+      await phone.goto(base2);
       out.framePhone = await frames(phone, 'Bora', 4);
       out.phoneTiles = fetched.size;
     } finally { await browser.close(); }
   } finally { await srv.close(); }
 }
 
+// ---- A fused build next to this one: the same served measurements, side by side.
+const buildAt = args.indexOf('--build');
+if (buildAt >= 0) {
+  const dir = resolve(args[buildAt + 1] ?? '');
+  // Standard, fused, fused, standard: whatever else the machine does drifts over both alike. Each side is the mean of its two.
+  const sides = { std: [resolve('dist/server/main.js'), resolve('extensions')], fused: [join(dir, 'dist', 'server', 'main.js'), join(dir, 'extensions')] };
+  const runs: Record<'std' | 'fused', Record<string, number>[]> = { std: [], fused: [] };
+  for (const side of ['std', 'fused', 'fused', 'std'] as const) {
+    out = {};
+    await served(sides[side][0], sides[side][1]);
+    runs[side].push(out);
+  }
+  const mean = (rs: Record<string, number>[]) => Object.fromEntries(Object.keys(rs[0]).filter(k => rs.every(r => r[k] !== undefined)).map(k => [k, rs.reduce((a, r) => a + r[k], 0) / rs.length]));
+  const std = mean(runs.std), fused = mean(runs.fused);
+  const rows = Object.entries(METRICS).filter(([k]) => std[k] !== undefined && fused[k] !== undefined).map(([k, m]) => {
+    const change = std[k] ? (fused[k] - std[k]) / std[k] : 0, noise = Math.abs(fused[k] - std[k]) <= m.floor;
+    return { key: k, label: m.label, unit: m.unit, standard: Number(std[k].toFixed(3)), fused: Number(fused[k].toFixed(3)), change: Number(change.toFixed(3)), noise };
+  });
+  if (args.includes('--json')) console.log(JSON.stringify({ machine: `${cpus()[0]?.model.trim()} ×${cpus().length}, Node ${process.versions.node}`, rows }, null, 2));
+  else {
+    const f = (v: number, m: Metric) => `${m.unit === 'adet' || v >= 10 ? v.toFixed(0) : v < 1 ? v.toFixed(2) : v.toFixed(1)} ${m.unit}`;
+    console.log(`\n${'Ölçüm'.padEnd(42)}${'standart'.padStart(11)}${'füzyon'.padStart(11)}   fark`);
+    for (const r of rows) console.log(`${r.label.padEnd(42)}${f(r.standard, METRICS[r.key]).padStart(11)}${f(r.fused, METRICS[r.key]).padStart(11)}   ${r.noise ? 'fark yok (gürültü)' : `${r.change < 0 ? '' : '+'}${Math.round(r.change * 100)}%${r.change < 0 ? ' (hızlı)' : ' (yavaş)'}`}`);
+  }
+  process.exit(0);
+}
+
 await server();
-await served();
+await served(resolve('dist/server/main.js'), resolve('extensions'));
 
 // ---- Compare and report.
 const machine = `${cpus()[0]?.model.trim()} ×${cpus().length}, Node ${process.versions.node}`;

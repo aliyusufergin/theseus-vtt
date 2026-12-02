@@ -16,7 +16,7 @@ import { bundleScenarios, dependents, loadScenarios, newExtensionProblems, runSc
 import type { ExtensionSource } from '../core/types.ts';
 import type { Scenario } from './fake.ts';
 import { UiCheck } from './ui-check.ts';
-import { desktopDataDir } from '../server/places.ts';
+import { findTable } from './live.ts';
 
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'no-ui': { type: 'boolean' }, extensions: { type: 'string', default: 'extensions' }, data: { type: 'string' } } });
 const [cmd, ...folders] = positionals;
@@ -79,20 +79,9 @@ if (cmd === 'test') process.exit(failed ? 1 : 0);
 
 // propose
 if (failed) { console.error('\nÖneri gönderilmedi: önce bütün senaryolar tutmalı.'); process.exit(1); }
-// The table running on this machine: --data, or ./data, or the one the desktop app opened. A server.json
-// can outlive a crash, so the port must answer as this very table (its manifest echoes only its own join key)
-// before the GM key is sent there.
-const live = async (dir: string) => {
-  try {
-    const { port } = JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')), { joinKey } = JSON.parse(readFileSync(join(dir, 'table.json'), 'utf8'));
-    const r = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest?join=${encodeURIComponent(joinKey)}`, { signal: AbortSignal.timeout(3000) });
-    return (await r.json()).start_url === '/#join=' + joinKey ? port as number : undefined;
-  } catch { return undefined; }
-};
-let found: { dir: string; port: number } | undefined;
-for (const dir of values.data ? [values.data] : ['data', desktopDataDir()]) { const port = await live(dir); if (port) { found = { dir, port }; break; } }
+const found = await findTable(values.data);
 if (!found) { console.error(`\nAçık bir masa bulunamadı (${values.data ?? 'data/ ya da bilgisayar uygulaması'}): önce masayı aç (\`npm start\` ya da bilgisayar uygulaması).`); process.exit(1); }
-const { port } = found, { gmKey } = JSON.parse(readFileSync(join(found.dir, 'table.json'), 'utf8'));
+const { port, gmKey } = found;
 let res: Response;
 try {
   res = await fetch(`http://127.0.0.1:${port}/proposals`, {

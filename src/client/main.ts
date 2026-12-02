@@ -89,6 +89,7 @@ function onMessage(sock: WebSocket, m: any) {
     $('notices').replaceChildren(); // what still holds comes again just below
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
     if (m.proposals) showProposals(m.proposals);
+    showFusions(m.fusions ?? { list: [], fused: null });
     mountPanels(m.exts);
     for (const ext of panels.keys()) postState(ext);
     return;
@@ -110,6 +111,7 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'loss') return confirmRollback(m);
   if (m.t === 'proposal-result') { if (!m.ok) notice({ name: 'öneri', reason: m.error }); return; }
   if (m.t === 'links') return showLinks(m.links);
+  if (m.t === 'fusions') return showFusions(m);
   if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
 }
 
@@ -189,6 +191,65 @@ function showProposals(list: Proposal[]) {
     el.append(exts, actions, ...results('Ajanın denediği durumlar', own), ...(deps.length ? results(`Buna bağlı, kurulu eklentilerin durumları (${depNames.join(', ')}): bu değişiklikten sonra hâlâ tutuyorlar mı`, deps) : []));
     return el;
   }));
+}
+
+// Fused builds: a faster build of the whole table an agent made. The GM sees what was measured and checked,
+// knows hidden information is then theirs to vouch for, and can go back to the standard build at any time.
+interface BuildMeta { id: string; at: number; exts: Ext[]; check: { scenarios: number; failed: number; e2e: boolean }; bench: { label: string; unit: string; standard: number; fused: number; change: number; noise: boolean }[]; status: 'pending' | 'approved' | 'failed'; reason?: string }
+function showFusions(f: { list: BuildMeta[]; fused: string | null }) {
+  const box = $('fusions');
+  const items: HTMLElement[] = [];
+  if (f.fused) {
+    const bar = document.createElement('div'); bar.className = 'fused';
+    const back = document.createElement('button'); back.textContent = 'Standart sürüme dön';
+    back.onclick = () => { if (confirm('Masa standart sürümle yeniden başlasın mı? Oyuncular birkaç saniye içinde kendiliğinden yeniden bağlanır; masada hiçbir şey kaybolmaz.')) ws?.send(JSON.stringify({ t: 'fusion', action: 'standard' })); };
+    bar.append('Masa hızlandırılmış bir sürümle çalışıyor. Bu sürümde gizli bilgilerin korunması senin sorumluluğunda. ', back);
+    items.push(bar);
+  }
+  const num = (v: number, unit: string) => `${unit === 'adet' || v >= 10 ? v.toFixed(0) : v < 1 ? v.toFixed(2) : v.toFixed(1)} ${unit}`;
+  for (const b of f.list) {
+    if (b.id === f.fused) continue;
+    const el = document.createElement('section'); el.className = 'proposal'; el.dataset.fusion = b.id;
+    const h = document.createElement('h3');
+    h.textContent = b.status === 'pending' ? 'Hızlandırılmış sürüm önerisi' : b.status === 'failed' ? 'Hızlandırılmış sürüm durdu' : 'Hızlandırılmış sürüm (önceden kullanıldı)';
+    el.append(h);
+    if (b.reason) { const r = document.createElement('div'); r.className = 'bad'; r.textContent = `${b.reason}. Masa standart sürümle çalışıyor.`; el.append(r); }
+    const what = document.createElement('div');
+    what.textContent = `Bir ajan masanın çekirdeğini ve şu eklentileri tek bir sürümde birleştirdi: ${b.exts.map(e => `${e.name} ${e.version}`).join(', ')}.`;
+    const checked = document.createElement('div');
+    const ok = b.check.failed === 0 && b.check.e2e;
+    checked.className = ok ? '' : 'bad';
+    checked.textContent = `Denetim: eklentilerin ${b.check.scenarios - b.check.failed}/${b.check.scenarios} durumu bu sürümde de tuttu; uçtan uca deneme (gizli bilgi, yeniden başlatma, kurulum ve geri alma, standart sürüme dönüş) ${b.check.e2e ? 'geçti' : 'GEÇMEDİ'}.`;
+    const table = document.createElement('table');
+    table.innerHTML = '<tr><th>Ölçüm</th><th>standart</th><th>bu sürüm</th><th></th></tr>';
+    for (const r of b.bench) {
+      const tr = document.createElement('tr');
+      const diff = r.noise ? 'fark yok' : `%${Math.abs(Math.round(r.change * 100))} ${r.change < 0 ? 'daha hızlı' : 'daha yavaş'}`;
+      for (const [i, t] of [r.label, num(r.standard, r.unit), num(r.fused, r.unit), diff].entries()) {
+        const td = document.createElement('td'); td.textContent = t;
+        if (i === 3 && !r.noise) td.className = r.change < 0 ? 'faster' : 'bad';
+        tr.append(td);
+      }
+      table.append(tr);
+    }
+    const actions = document.createElement('div'); actions.className = 'actions';
+    const run = document.createElement('button'); run.textContent = b.status === 'pending' ? 'Bu sürümle çalıştır' : 'Yeniden bu sürümle çalıştır';
+    const no = document.createElement('button'); no.textContent = b.status === 'pending' ? 'Reddet' : 'Sil';
+    const warn = document.createElement('small');
+    warn.textContent = 'Bu sürüm çekirdeği de değiştirir: gizli bilgilerin oyunculara gitmemesini artık standart sürüm değil, bu sürüm sağlar ve bundan sen sorumlusun. İstediğin an standart sürüme dönebilirsin.';
+    run.onclick = () => {
+      if (!ok && !confirm('Denetimde sorun var. Yine de çalıştırılsın mı?')) return;
+      if (!confirm('Masa bu sürümle yeniden başlasın mı? Oyuncular birkaç saniye içinde kendiliğinden yeniden bağlanır.')) return;
+      run.disabled = no.disabled = true;
+      ws?.send(JSON.stringify({ t: 'fusion', action: 'approve', id: b.id }));
+    };
+    no.onclick = () => ws?.send(JSON.stringify({ t: 'fusion', action: 'reject', id: b.id }));
+    // Checked against an older Theseus: only a new check (a new proposal) can make it runnable again.
+    if (/güncellendi/.test(b.reason ?? '')) actions.append(no); else actions.append(run, no, warn);
+    el.append(what, checked, table, actions);
+    items.push(el);
+  }
+  box.replaceChildren(...items);
 }
 
 // Installs the GM approved, newest last; each can be rolled back, after seeing what would be lost.

@@ -47,7 +47,7 @@ ipcMain.handle('open-table', async e => {
   if (!fromStart(e)) return { error: 'izin yok' };
   try {
     const h = await startTable();
-    await win?.loadURL(`http://127.0.0.1:${h.srv.port}/#gm=${h.srv.ids.gmKey}`);
+    await win?.loadURL(`http://127.0.0.1:${h.port}/#gm=${h.gmKey}`);
     menu();
     return { ok: true };
   } catch (err) { return { error: String((err as Error)?.message ?? err) }; }
@@ -68,7 +68,9 @@ ipcMain.handle('info', e => (fromStart(e) ? { dataDir, running: !!host } : {}));
 function menu() {
   const h = host;
   const tableMenu: MenuItemConstructorOptions[] = h ? [
-    { label: 'Masayı göster (GM)', click: () => win?.loadURL(`http://127.0.0.1:${h.srv.port}/#gm=${h.srv.ids.gmKey}`) },
+    { label: 'Masayı göster (GM)', click: () => win?.loadURL(`http://127.0.0.1:${h.port}/#gm=${h.gmKey}`) },
+    // Always works, whatever the fused build does: this app's own code stops it and opens the standard build.
+    ...(h.fused ? [{ label: 'Standart sürüme dön (hızlandırılmış sürümü kapat)', click: () => { void h.toStandard(); } }] : []),
     { type: 'separator' },
     {
       label: h.tunnelUrl ? 'İnternetten katılım: açık' : h.tunnelOn ? 'İnternetten katılım: açılıyor…' : 'İnternetten katılım: kapalı', type: 'checkbox', checked: h.tunnelOn,

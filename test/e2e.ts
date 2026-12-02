@@ -22,17 +22,18 @@ process.env.THESEUS_TMP = mkdtempSync(join(tmpdir(), 'theseus-e2e-tmp-'));
 const dataDir = mkdtempSync(join(tmpdir(), 'theseus-e2e-'));
 const opts = { port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' };
 const BUILD = process.env.THESEUS_BUILD ? resolve(process.env.THESEUS_BUILD) : undefined;
-interface Served { port: number; ids: { gmKey: string; joinKey: string }; close(): Promise<void> }
+interface Served { port: number; ids: { gmKey: string; joinKey: string }; close(): Promise<void>; exited?: Promise<number | null> }
 
 /** The table: this build in this process, or THESEUS_BUILD's server as its own process (seen only from outside). */
 async function serve(port: number): Promise<Served> {
   if (!BUILD) return startServer({ ...opts, port });
-  const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions')], { stdio: ['ignore', 'ignore', 'inherit'] });
-  const exited = new Promise(r => proc.once('exit', r));
+  // As the table runs it after the GM chose it (host.ts): --fused, which also gives the GM the way back.
+  const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions'), '--fused', 'e2e'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  const exited = new Promise<number | null>(r => proc.once('exit', r));
   const file = join(dataDir, 'server.json');
   await until(() => existsSync(file), 'the build started', 20000);
   const keys = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
-  return { port: JSON.parse(readFileSync(file, 'utf8')).port, ids: { gmKey: keys.gmKey, joinKey: keys.joinKey }, close: async () => { proc.kill('SIGTERM'); await exited; } };
+  return { port: JSON.parse(readFileSync(file, 'utf8')).port, ids: { gmKey: keys.gmKey, joinKey: keys.joinKey }, close: async () => { proc.kill('SIGTERM'); await exited; }, exited };
 }
 
 /** A command as the GM, over the network as a browser sends it. */
@@ -395,16 +396,22 @@ assert.ok(!broke.ok && /arayüz hatası/.test(broke.error!) && broke.ui!.length 
 assert.ok(marker.ok && marker.ui!.every(l => !l.panel && l.drew && existsSync(l.shot)), 'a map-only UI is seen drawing, with a screenshot');
 step('Ajanın arayüz sınaması: hata fırlatan arayüz senaryoyu düşürdü; sadece haritaya çizen arayüzün çizdiği görüldü, ekran görüntüsü alındı');
 
-await srv.close();
 if (BUILD) {
-  // Back to the standard build: it opens the table the other build left behind, exactly as it was.
+  // The GM asks for the standard build back from their screen: the build stops with the agreed code, and the
+  // standard build opens the table it left behind, exactly as it was.
+  assert.match(await gm.locator('.fused').innerText(), /hızlandırılmış/);
+  gm.once('dialog', d => d.accept());
+  await gm.locator('.fused button', { hasText: 'Standart sürüme dön' }).click();
+  assert.equal(await srv.exited, 75, 'the build stops with BACK_TO_STANDARD');
   const std = await startServer({ ...opts, port });
+  // The GM's page has reconnected to the standard build once its notice of the fused build is gone.
+  await gm.locator('.fused').waitFor({ state: 'detached', timeout: 10000 });
   for (const p of [gm, fresh]) await p.waitForSelector('#conn[data-ok="1"]', { timeout: 10000 });
   await until(async () => JSON.stringify(await gm.evaluate(() => (window as any).theseus.state)) === JSON.stringify(gmView), 'GM sees the same table on the standard build', 10000);
   assert.deepEqual(await fresh.evaluate(() => (window as any).theseus.state), boraView, 'Bora sees the same table on the standard build');
   await std.close();
-  step('Standart sürüme dönüldü: masa, öteki sürümün bıraktığı haliyle açıldı; GM ve Bora aynı şeyi görüyor');
-}
+  step('GM ekranındaki düğmeyle standart sürüme dönüldü: masa, öteki sürümün bıraktığı haliyle açıldı; GM ve Bora aynı şeyi görüyor');
+} else await srv.close();
 await browser.close();
 if (process.exitCode) throw new Error('page errors (see above)');
 console.log('\nUçtan uca deneme geçti.');

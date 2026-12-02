@@ -11,8 +11,11 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 - The table can be installed as an app on phones and computers (PWA). When the table can't be reached, the installed app shows a page explaining why.
 - The GM's screen lists the player link for every address players can reach (the local network and the tunnel), each with a copy button.
 
+- Fused builds: an agent can make a faster build of the whole table (core included) following `FUSION.md`. `npm run fuse -- init | check | propose` makes the working copy, then runs every installed extension's scenarios and the end-to-end test against the build over the network, then sends it to the GM. The GM sees the measured difference (`npm run bench -- --build`) and the check result, and chooses whether to run on it. One click goes back to the standard build. The desktop menu and `npm start -- --standard` do too, and so does a crash of the fused build.
+
 ### Changed
 
+- `npm run bench` measures the network part from outside, against a server started as its own process (`--test`). That makes the same numbers comparable for any build. New measurements: changing the map over the network, and opening the table after a session.
 - Large maps get a quarter-resolution overview. Browsers load only the tiles in view and use the overview when zoomed out. A player's phone showing a whole 8000 px map now decodes 16 tiles instead of 256 (about 16 MB of memory instead of 256 MB). Cutting such a map takes longer on the server (1.05 → 1.25 s on the benchmark machine).
 
 ### Security

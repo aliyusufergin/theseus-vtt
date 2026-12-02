@@ -1,5 +1,7 @@
 # Writing a Theseus extension
 
+(If the GM asks you to make the table faster rather than to add a feature, read [`FUSION.md`](FUSION.md) instead.)
+
 You are adding a feature to a virtual tabletop for a game master (GM) who usually cannot read code. Everything on the table, including the built-in map, tokens, dice, chat and fog, is an extension. Your extension has the same powers as those, no more and no less.
 
 The GM speaks Turkish (unless they write to you otherwise). Anything they will read is in their language: UI text, error messages, scenario names.

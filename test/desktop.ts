@@ -1,14 +1,15 @@
 // The desktop app, driven for real: open a table from the start screen as the GM, a player joins
 // with the link the GM's screen shows, a second app joins as a player by pasting the link, an agent's
-// proposal finds the app's table, and the table's pages cannot use the app's own functions.
+// proposal finds the app's table, the table runs on a fused build and goes back to the standard one from
+// the app's menu, and the table's pages cannot use the app's own functions.
 // Run: npm run test:desktop   (Linux without a display: runs Electron with --ozone-platform=headless)
 //      THESEUS_APP=<packaged app's executable> npm run test:desktop   tests a packaged build instead.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { _electron as electron, chromium, type ElectronApplication } from 'playwright';
 
@@ -105,6 +106,28 @@ try {
   assert.match(out.stdout, /onay bekliyor/);
   await gm.waitForSelector('.proposal');
   step('Ajanın önerisi, çökmüş bir masanın bıraktığı eski kaydı geçip uygulamanın açtığı masayı buldu; GM ekranında onay bekliyor');
+
+  // A fused build (here a copy of this one), as `npm run fuse -- propose` sends it; the GM runs on it, then
+  // goes back with the app's menu, which needs nothing from the fused build.
+  const files: Record<string, string> = {};
+  const add = (dir: string) => { for (const f of readdirSync(dir)) { const p = join(dir, f); if (statSync(p).isDirectory()) add(p); else files[relative(resolve('.'), p).split('\\').join('/')] = readFileSync(p).toString('base64'); } };
+  add(resolve('dist', 'server')); add(resolve('dist', 'client')); add(resolve('extensions'));
+  const { gmKey } = JSON.parse(readFileSync(join(dataDir, 'table.json'), 'utf8'));
+  const sent = await (await fetch(`http://127.0.0.1:${port}/fusion`, { method: 'POST', headers: { authorization: 'Bearer ' + gmKey }, body: JSON.stringify({ files, meta: { exts: [], check: { scenarios: 1, failed: 0, e2e: true }, bench: [] } }) })).json();
+  assert.ok(sent.id, JSON.stringify(sent));
+  // A confirm() opens a native dialog, which brings down Electron with no screen (--ozone-platform=headless): answer it in the page.
+  await gm.evaluate(() => { window.confirm = () => true; });
+  await gm.locator('[data-fusion] button', { hasText: 'Bu sürümle çalıştır' }).click();
+  await gm.waitForSelector('.fused', { timeout: 30000 });
+  await gm.waitForSelector('#conn[data-ok="1"]');
+  await gmApp.evaluate(({ Menu }) => {
+    const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => { for (const i of items) { if (/Standart sürüme dön/.test(i.label)) return i; const f = i.submenu && find(i.submenu.items); if (f) return f; } };
+    find(Menu.getApplicationMenu()!.items)!.click();
+  });
+  await gm.locator('.fused').waitFor({ state: 'detached', timeout: 30000 });
+  await gm.waitForSelector('#conn[data-ok="1"]');
+  assert.equal(JSON.parse(readFileSync(join(dataDir, 'build.json'), 'utf8')).active, null);
+  step('GM hızlandırılmış bir sürümle çalıştırdı (uygulamanın içinde ayrı süreç); uygulamanın menüsündeki "Standart sürüme dön" masayı standart sürüme geri getirdi');
 
   await gmApp.close(); apps.shift();
   assert.ok(!existsSync(join(dataDir, 'server.json')), 'the table closed properly with the app');

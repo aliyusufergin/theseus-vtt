@@ -1,0 +1,34 @@
+# Making a fused build
+
+When the GM asks you to speed up the table ("masayı hızlandır"), you make a **fused build**: a copy of this table's server, client and installed extensions that you may change in any way, including the core and the hidden-information filter, as long as it behaves the same from outside. The GM sees what you measured and what was checked, and decides. The standard build is never changed; the GM can go back to it with one click at any time, and the table goes back by itself if your build crashes.
+
+On a fused build, keeping hidden information hidden is the GM's responsibility, not the standard build's. That is why the check below is strict: do not propose a build that does not pass it.
+
+Everything you tell the GM is in their language (Turkish unless they write otherwise).
+
+## The workflow
+
+1. **Make a working copy:** `npm run fuse -- init <folder>` (outside this repository, e.g. `../theseus-fused`). It holds this build's source and every extension installed on the table: the built-ins, plus those the GM approved later, which come in as bundled JS. `node_modules` is a link to this installation's packages.
+2. **Measure first** to find where the time goes: `npm run bench` here, and profile what is slow. Change what makes the table measurably faster for this GM's game, not what looks faster.
+3. **Change the copy and build it:** `npm run build` in the copy.
+4. **Check:** `npm run fuse -- check <folder>` (here, not in the copy). It starts your build's server with `--test` and runs every installed extension's scenarios against it over the network, then the end-to-end test, which covers hidden information over the network, restarts, proposals and rollback, export, and going back to the standard build. Everything must hold. A scenario is the GM's promise about their table, so never weaken one to make it pass.
+5. **Compare:** `npm run bench -- --build <folder>` measures the standard build and yours on the same machine, side by side, in alternating order. A difference within the noise floor shows as "fark yok". If nothing is faster, do not propose.
+6. **Propose:** `npm run fuse -- propose <folder>`. This runs the check and the comparison again and sends the build to the running table (`npm start` or the desktop app). The GM sees what changed in the measurements and whether the check held, then clicks "Bu sürümle çalıştır" or "Reddet". While the table runs on a fused build it accepts no new one: the GM goes back to standard first.
+7. **Tell the GM** in plain words what you changed, what got faster, by how much, and that hidden information on this build is now their call.
+
+## The contract
+
+Your build is a folder holding `dist/server/main.js` and `extensions/`, run with Node from that folder; its packages are this installation's. From outside it must be indistinguishable from the standard build:
+
+- **Command line.** It accepts the same flags: `--port`, `--data`, `--extensions`, `--test`, and `--fused <id>`.
+- **`--fused <id>` is how the table runs it.** It serves the table on the given port and data folder, and shows the GM that the table runs on a fused build, with the button back. When the GM clicks that button it closes the table properly and exits with code **75**. On the IPC message `{ t: 'close' }` it closes properly and exits 0. On `{ t: 'bases', bases }` it updates the player links it shows the GM. It exits when the IPC channel disconnects. The standard build's `src/server/main.ts` does all of this; keep it.
+- **Protocol.** The same WebSocket and HTTP protocol, `sync` included, and the same `/test` endpoints under `--test`. The test player ids are `p-1`, `p-2`, and so on.
+- **Extensions.** It reports the same extensions with the same names and versions.
+- **Data.** It reads and writes the same data folder in the same format, so the standard build can open whatever your build leaves behind (the end-to-end test checks this).
+- **Writes `server.json`.** It writes `server.json` with its port once it listens. That file is how the table knows your build is up.
+
+Don't:
+
+- edit `src/` or `extensions/` in this repository;
+- add native packages (the build uses this installation's `node_modules`);
+- send the build anywhere but the GM's own table.
