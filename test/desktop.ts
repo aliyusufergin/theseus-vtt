@@ -36,7 +36,7 @@ async function launch(home: string): Promise<ElectronApplication> {
 
 // Something else holds port 8080: the app must take another port instead of hanging.
 const blocker = createServer();
-const blocked = await new Promise<boolean>(r => blocker.once('error', () => r(false)).listen(8080, () => r(true)));
+const blocked = await new Promise<boolean>(r => blocker.once('error', () => r(false)).listen(8080, '0.0.0.0', () => r(true))); // the address the table listens on (Windows lets IPv4 and IPv6 share a port)
 const gmHome = temp('theseus-desktop-gm-');
 const gmApp = await launch(gmHome);
 const apps = [gmApp];
