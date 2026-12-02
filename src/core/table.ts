@@ -285,6 +285,21 @@ export class Table {
     return false;
   }
 
+  /**
+   * May this user fetch this image? Only if a record they can see names it in a field called
+   * `asset`. Checks just the records that name it, not the user's whole view (asked per map tile).
+   */
+  seesAsset(user: User, hash: string): boolean {
+    if (user.role === 'gm') return true;
+    for (const [ext, colls] of Object.entries(this.state.exts))
+      for (const [coll, recs] of Object.entries(colls))
+        for (const [id, rec] of Object.entries(recs)) {
+          const d = rec.data as { asset?: unknown } | null;
+          if (d && typeof d === 'object' && d.asset === hash && this.visible(user, ext, coll, id, rec)) return true;
+        }
+    return false;
+  }
+
   projection(user: User): Projection {
     const out: Projection = {};
     for (const [ext, colls] of Object.entries(this.state.exts))

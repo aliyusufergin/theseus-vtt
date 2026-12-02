@@ -95,9 +95,6 @@ export async function startServer(o: ServerOptions) {
     const k = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
     return ids.byGmKey(k) ?? ids.byToken(k);
   };
-  /** A player may fetch an asset only if a record they can see names it in its `asset` field. */
-  const mayFetch = (user: User, hash: string) => user.role === 'gm' || Object.values(table.projection(user)).some(cs =>
-    Object.values(cs).some(rs => Object.values(rs).some(d => !!d && typeof d === 'object' && (d as { asset?: unknown }).asset === hash)));
 
   const http: Server = createServer((req, res) => {
     let path: string;
@@ -141,7 +138,7 @@ export async function startServer(o: ServerOptions) {
     const asset = /^\/asset\/([0-9a-f]{64})$/.exec(path);
     if (asset && req.method === 'GET') {
       const user = userOf(req);
-      const a = user && mayFetch(user, asset[1]) ? assets.get(asset[1]) : undefined;
+      const a = user && table.seesAsset(user, asset[1]) ? assets.get(asset[1]) : undefined;
       if (!a) { res.writeHead(user ? 404 : 403).end(); return; }
       res.writeHead(200, { ...HEADERS, 'content-type': a.type, 'cache-control': 'private, max-age=31536000, immutable' }).end(a.buf);
       return;

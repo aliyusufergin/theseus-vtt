@@ -219,17 +219,24 @@ test('fog: a player gets only fully revealed map pieces and tokens; owners keep 
   assert.equal((await t.command(bora, 'fog', 'enable', { on: true })).ok, false, 'players cannot control fog');
   await t.command(gm, 'fog', 'enable', { on: true });
   const pb = () => t.projection(bora), names = () => Object.values((pb().tokens?.tokens ?? {}) as Record<string, any>).map(x => x.name).sort();
+  // The per-image permission (asked per tile request) agrees with the player's whole view, for every image on the table.
+  const named = (p: object) => new Set(JSON.stringify(p).match(/[0-9a-f]{64}/g) ?? []);
+  const agree = (what: string) => { const v = named(pb()); for (const h of named(t.projection(gm))) assert.equal(t.seesAsset(bora, h), v.has(h), what + ': ' + h); };
   assert.equal(pb().map.tiles, undefined, 'all fogged: no tiles');
   assert.equal(pb().map.source, undefined, 'the full image is GM-only');
   assert.deepEqual(names(), ['Bora'], 'own token stays visible in fog');
+  agree('all fogged');
   assert.equal(Object.keys(t.projection(gm).map.tiles).length, 4);
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 300, h: 300 });
   assert.equal(pb().map.tiles, undefined, 'no tile is fully revealed');
   assert.deepEqual(Object.keys(pb().fog.fogtiles), ['0-0'], 'the partly revealed tile comes masked');
+  agree('partly revealed');
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 600 });
   assert.equal(Object.keys(pb().map.tiles).length, 4);
   assert.equal(pb().fog.fogtiles, undefined);
   assert.deepEqual(names(), ['Bora', 'Ork']);
+  agree('all revealed');
+  assert.ok(t.seesAsset(bora, Object.values(pb().map.tiles as Record<string, any>)[0].asset));
   // A new map arrives fully fogged even though the old one was revealed.
   const png2 = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#335577' } }).png().toBuffer();
   await t.command(gm, 'map', 'setMap', { asset: (assets.put(png2) as { hash: string }).hash });

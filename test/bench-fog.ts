@@ -34,4 +34,13 @@ console.log(`token move (command + log): ${((performance.now() - s) / n).toFixed
 const s2 = performance.now();
 for (let i = 0; i < 20; i++) t.projection(p);
 console.log(`player projection (full, ~${Object.keys(t.state.exts.map.tiles).length} tiles + 50 tokens): ${((performance.now() - s2) / 20).toFixed(2)} ms`);
+// A tile request: may this player fetch it? After a long session (600 rolls, 600 messages).
+for (const n of ['dice', 'chat']) await t.install(await readExtension('extensions/' + n));
+for (let i = 0; i < 600; i++) { await t.command(p, 'dice', 'roll', { expr: '1d20' }); await t.command(p, 'chat', 'say', { text: 'mesaj ' + i }); }
+const tile = Object.values(t.state.exts.map.tiles).map(r => (r.data as any).asset).find(a => t.seesAsset(p, a))!;
+const s3 = performance.now();
+for (let i = 0; i < 100; i++) Object.values(t.projection(p)).some(cs => Object.values(cs).some(rs => Object.values(rs).some((d: any) => d?.asset === tile)));
+const old = (performance.now() - s3) / 100, s4 = performance.now();
+for (let i = 0; i < 100; i++) t.seesAsset(p, tile);
+console.log(`tile permission (${Object.values(t.state.exts).reduce((n, cs) => n + Object.values(cs).reduce((m, rs) => m + Object.keys(rs).length, 0), 0)} records): whole view ${old.toFixed(2)} ms, records naming it ${((performance.now() - s4) / 100).toFixed(3)} ms`);
 t.close();
