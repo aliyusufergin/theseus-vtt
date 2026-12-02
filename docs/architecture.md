@@ -79,8 +79,8 @@ browser (GM, players)                          server (Node)
 
 ## Server and client (`src/server/`, `src/client/`)
 
-- **Server:** HTTP and WebSocket. Identity is a GM key and a join key; each player gets their own token, and a player who returns with the same name gets their old identity back. The server also handles export and import, and an optional Cloudflare tunnel.
-- **Opening a table** (`src/server/host.ts`): the server, the addresses players can reach and the optional tunnel. `npm start` and the desktop app both use it. The GM's screen lists the player link for each address.
+- **Server:** HTTP and WebSocket. Identity is a GM key and a join key; each player gets their own token, and a player who returns with the same name gets their old identity back. The server also handles export and import, and an optional internet tunnel (Tailscale Funnel at a lasting address, or a Cloudflare quick tunnel).
+- **Opening a table** (`src/server/host.ts`): the server, the addresses players can reach and the optional tunnel (Tailscale Funnel or Cloudflare, each a child process that dies with the table). `npm start` and the desktop app both use it. The GM's screen lists the player link for each address.
 - **Desktop app** (`src/desktop/`, Electron): the same server runs inside the app. Its data lives in the user's app-data folder (`src/server/places.ts`, which the agent CLI also reads). Table pages run without Node access. Only the app's own start page can ask it to open a table or a link.
 - **Installable app (PWA):** a manifest, icons and a service worker. The worker never caches the table itself: code, state and images always come from the server. It only shows an explanation when the table can't be reached. A player's manifest starts at the player link, because a home-screen app may not share the browser's storage.
 - **Client:** a single page. It mounts each extension's UI into a panel or into the main area. Through `window.theseus` it exposes the state the user may see, for debugging.

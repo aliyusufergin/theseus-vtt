@@ -1,5 +1,6 @@
 // Start a table: node dist/server/main.js [--port 8080] [--data ./data] [--extensions ./extensions] [--tunnel]
 // --tunnel: also open a Cloudflare Quick Tunnel (needs `cloudflared` installed) and print internet links.
+// --tailscale: open a Tailscale Funnel instead: the same https address every session (needs Tailscale, logged in).
 // --standard: run on this build even if the GM chose a fused one (and forget that choice).
 // --test: a table for checks only (dice, clock and ids under control; see ServerOptions.test).
 // --fused <id>: (used by host.ts) this is a fused build the table was switched to; it serves the table until
@@ -14,11 +15,13 @@ const { values } = parseArgs({ options: {
   data: { type: 'string', default: './data' },
   extensions: { type: 'string', default: './extensions' },
   tunnel: { type: 'boolean', default: false },
+  tailscale: { type: 'boolean', default: false },
   standard: { type: 'boolean', default: false },
   test: { type: 'boolean', default: false },
   fused: { type: 'string' },
 } });
-if (values.test && values.tunnel) { console.error('--test bir deneme masasıdır; internete açılmaz.'); process.exit(1); }
+if (values.tunnel && values.tailscale) { console.error('--tunnel ya da --tailscale: ikisinden biri.'); process.exit(1); }
+if (values.test && (values.tunnel || values.tailscale)) { console.error('--test bir deneme masasıdır; internete açılmaz.'); process.exit(1); }
 const clientDir = fileURLToPath(new URL('../client/', import.meta.url));
 
 if (values.fused) {
@@ -58,6 +61,7 @@ if (values.fused) {
   let last = host.srv;
   host.onChange = () => { if (host.srv && host.srv !== last) { last = host.srv; report(); } };
 
-  if (values.tunnel) host.startTunnel();
+  if (values.tunnel) host.startTunnel('quick');
+  if (values.tailscale) host.startTunnel('tailscale');
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, async () => { await host.close(); process.exit(0); });
 }

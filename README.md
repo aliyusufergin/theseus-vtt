@@ -23,7 +23,7 @@ The player's phone never receives the fogged rooms, the hidden orc or the GM's h
 ## Features
 
 - **Join with a link.** Players get a link, type a name and play; they need no account. They rejoin as themselves after a reload, a dropped connection or a server restart. Phones work with touch.
-- **Play over the internet** through a Cloudflare quick tunnel (`npm start -- --tunnel`), or on your local network.
+- **Play over the internet** at a lasting address through Tailscale Funnel (`npm start -- --tailscale`), or at a new address each time through a Cloudflare quick tunnel (`npm start -- --tunnel`). Or on your local network.
 - **Desktop app** for Windows, macOS and Linux: the GM opens the table with one click, with no terminal; players on a computer can join from it by pasting a link.
 - **Installable on phones** as an app (a PWA), from the player link.
 - **Built-in extensions:**
@@ -56,7 +56,12 @@ The terminal prints a **GM link** and a **player link** for this computer and fo
 - **GM link:** open it yourself and don't share it.
 - **Player link:** send it to your players.
 
-To play over the internet, install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `npm start -- --tunnel`. The tunnel's address changes every time you start it. Players who come back through a new link and type the same name get their old identity and tokens back.
+To play over the internet, choose one:
+
+- **A lasting address (Tailscale Funnel):** install [Tailscale](https://tailscale.com/download), log in with a free account, and run `npm start -- --tailscale`. The address is your computer's name on your tailnet (`https://<computer>.<tailnet>.ts.net`) and stays the same every session, so the same player link and installed phone apps keep working. The first time, Tailscale asks you to allow Funnel on your tailnet; the link is printed. The funnel is open only while the table is: it closes with it. If the table is killed outright (a crash, a force quit), the funnel is closed the next time the table opens. If you already use `tailscale serve` or `funnel` on this computer, the table leaves those settings alone and does not open.
+- **A new address each time (Cloudflare quick tunnel):** install [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) and run `npm start -- --tunnel`. No account needed. Players who come back through a new link and type the same name get their old identity and tokens back.
+
+Either way only the table is reachable from the internet, not the rest of your computer; joining needs the player link.
 
 The table is saved in `data/`; stop and start the server and it continues where it left off.
 
@@ -65,7 +70,7 @@ The table is saved in `data/`; stop and start the server and it continues where 
 The desktop app runs the same table without a terminal.
 
 - **Masayı aç** (open a table) starts it on this computer and shows it to you as the GM. The player links appear at the top of the table, with copy buttons.
-- **Masa → İnternetten katılım** turns the internet tunnel on and off. This needs cloudflared installed.
+- **Masa → İnternetten katılım** chooses how players reach the table over the internet: off, a new address each time (Cloudflare, needs cloudflared) or a lasting address (Tailscale Funnel, needs Tailscale, logged in). If something is missing, the app says what and opens the page for it.
 - **Masaya katıl** (join) opens a player link someone sent you.
 
 The game is kept in your user folder (`Theseus/table` under the app data folder), and an agent's `npm run ext -- propose` finds it there.
@@ -76,7 +81,7 @@ The installers aren't signed yet:
 - **Windows:** when Windows warns, choose *More info → Run anyway*. The first time you open a table, allow it on private networks; otherwise players on your network can't reach it.
 - **macOS:** after the first try, allow the app in *System Settings → Privacy & Security* and click *Open Anyway*.
 
-Internet play needs cloudflared on the GM's computer: install it from Cloudflare's downloads page, or with `brew install cloudflared` on a Mac.
+Internet play needs Tailscale or cloudflared on the GM's computer: Tailscale from its downloads page; cloudflared from Cloudflare's downloads page, or with `brew install cloudflared` on a Mac.
 
 To run it from source, use `npm run desktop`.
 
@@ -87,8 +92,8 @@ Open the player link and add it to the home screen:
 - **iPhone:** use *Share → Add to Home Screen* in Safari.
 
 The app opens full screen and returns you to the table as yourself.
-- Android installs it as an app only over https (the tunnel link). On a local network address it adds a shortcut that opens in the browser.
-- The tunnel's address changes every time it starts. An app installed from an old address shows a page explaining that the table can't be reached. Open the new link and install again.
+- Android installs it as an app only over https (an internet link). On a local network address it adds a shortcut that opens in the browser.
+- With Tailscale Funnel the address stays the same, so an installed app works every session. A Cloudflare quick tunnel's address changes every time it starts: an app installed from an old address shows a page explaining that the table can't be reached. Open the new link and install again.
 
 ## Adding a feature with an agent
 

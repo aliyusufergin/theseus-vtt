@@ -30,7 +30,7 @@ async function startTable() {
     const o = { dataDir, extDir: join(root, 'extensions'), clientDir: join(root, 'dist', 'client'), log: (line: string) => console.log(line) };
     // 8080 when free (links stay the same between sessions), any free port otherwise.
     const h = await openTable({ ...o, port: 8080 }).catch(e => { if (e?.code === 'EADDRINUSE') return openTable({ ...o, port: 0 }); throw e; });
-    h.onChange = menu;
+    h.onChange = () => { menu(); askTunnelNeed(h); };
     host = h;
     return h;
   })().finally(() => { opening = undefined; }));
@@ -78,8 +78,14 @@ function menu() {
     ...(h.fused ? [{ label: 'Standart sürüme dön (hızlandırılmış sürümü kapat)', click: () => { void h.toStandard(); } }] : []),
     { type: 'separator' },
     {
-      label: h.tunnelUrl ? 'İnternetten katılım: açık' : h.tunnelOn ? 'İnternetten katılım: açılıyor…' : 'İnternetten katılım: kapalı', type: 'checkbox', checked: h.tunnelOn,
-      click: () => (h.tunnelOn ? h.stopTunnel() : tunnel(h)),
+      label: 'İnternetten katılım: ' + (h.tunnelUrl ? 'açık' : h.tunnelOn && h.tunnelNeed ? 'izin bekliyor' : h.tunnelOn ? 'açılıyor…' : 'kapalı'),
+      submenu: [
+        { label: 'Kapalı (yalnız yerel ağ)', type: 'radio', checked: !h.tunnelOn, click: () => h.stopTunnel() },
+        { label: 'Geçici adres (Cloudflare; her açılışta değişir)', type: 'radio', checked: h.tunnelOn && h.tunnelKind === 'quick', click: () => tunnel(h, 'quick') },
+        { label: 'Kalıcı adres (Tailscale Funnel)', type: 'radio', checked: h.tunnelOn && h.tunnelKind === 'tailscale', click: () => tunnel(h, 'tailscale') },
+        ...(h.tunnelUrl ? [{ type: 'separator' as const }, { label: h.tunnelUrl, enabled: false }] : []),
+        ...(h.tunnelNeed ? [{ type: 'separator' as const }, { label: h.tunnelNeed.text.slice(0, 120), enabled: false }, ...(h.tunnelNeed.url ? [{ label: 'Gereken sayfayı aç', click: () => shell.openExternal(h.tunnelNeed!.url!) }] : [])] : []),
+      ],
     },
     { type: 'separator' },
     { label: 'Oyun verisinin klasörünü aç', click: () => shell.openPath(dataDir) },
@@ -97,17 +103,18 @@ function menu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function tunnel(h: Host) {
-  h.startTunnel();
-  // cloudflared missing: say so where the GM is looking, not only in a log.
-  setTimeout(() => {
-    if (!h.tunnelOn && win) dialog.showMessageBox(win, {
-      type: 'info', title: 'İnternetten katılım', buttons: ['Kurulum sayfasını aç', 'Tamam'],
-      message: 'İnternetten katılım için bu bilgisayarda cloudflared kurulu olmalı.',
-      detail: 'Kurduktan sonra uygulamayı yeniden aç ve bu menüden tekrar dene. Aynı ağdaki oyuncular bu olmadan da katılabilir.',
-    }).then(r => { if (r.response === 0) shell.openExternal('https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/'); });
-  }, 1500);
+/** What the tunnel needs from the GM (install, log in, allow Funnel), said once where the GM is looking. */
+let asked: string | undefined;
+function askTunnelNeed(h: Host) {
+  const need = h.tunnelNeed, key = need && need.text + (need.url ?? '');
+  if (!win || !need || asked === key) return;
+  asked = key;
+  dialog.showMessageBox(win, {
+    type: 'info', title: 'İnternetten katılım', buttons: need.url ? ['Sayfayı aç', 'Tamam'] : ['Tamam'],
+    message: need.text, detail: 'Aynı ağdaki oyuncular bu olmadan da katılabilir.',
+  }).then(r => { if (need.url && r.response === 0) shell.openExternal(need.url); });
 }
+function tunnel(h: Host, kind: 'quick' | 'tailscale') { asked = undefined; h.startTunnel(kind); }
 
 /** Links out of the table (and window.open) go to the browser; the window itself stays on the table. */
 function guard(wc: WebContents) {

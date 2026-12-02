@@ -34,6 +34,7 @@
 - `npm run ext -- test [klasör…]`: eklentilerin senaryolarını sahte masada koşar (klasörsüz: `extensions/` içindekilerin hepsi). Arayüzü olan eklentide her senaryonun sonunda masayı gerçek istemciyle GM ve oyuncu gözünden açar; görüntülerin klasörünü sonda yazar (her çalıştırmada yeni bir `/tmp/theseus-ui-*`). Chromium gerekir (Ortam); `--no-ui` atlar.
 - `node dist/test-e2e/look-proposal.js <klasör>`: GM'in öneri onay ekranının görüntüsü.
 - Testlerde sunucu test süreciyle aynı süreçte çalışır: oradan komut satırı aracını `execFileSync` ile çağırmak sunucuyu kilitler; `execFile` kullan. `pkill -f` kendi kabuğunu da öldürebilir.
+- `node dist/test-e2e/tunnel-check.js [--tailscale]`: gerçek internet tünelinden GM ve telefon emülasyonuyla zar, harita, sis; Tailscale'de masa kapanınca Funnel'ın kalktığını da doğrular. Masayı internete açtığı için her koşu kullanıcının onayını ister. Mac'te Tailscale kurulu, oturum açık, Funnel ağda izinli.
 - `npm run import -- <dosya> [--data klasör]`: dışa aktarılan oyunu boş bir klasöre açar.
 - `node dist/test-e2e/shots.js`: README görüntülerini (`docs/images/`) yeniden üretir; arayüz değişince çalıştır.
 - GitHub Actions (`.github/workflows/ci.yml`) her yüklemede typecheck, `npm test`, senaryolar ve e2e'yi koşar; README'deki rozet sonucunu gösterir.

@@ -860,3 +860,98 @@ test('proposal replacing an extension others need: their scenarios run too, and 
     assert.match((await needy.json()).error, /kurulu değil: initiative/, 'what it needs must be installed or come along');
   } finally { await srv.close(); }
 });
+
+test('Tailscale Funnel: the lasting address joins the GM\'s player links; allowing Funnel, logging in and installing are asked of the GM; the GM\'s own Tailscale settings are left alone; closing the table closes the funnel, and a funnel left by a table killed outright is closed when it opens again', { skip: process.platform === 'win32' && 'the stand-in for tailscale is a shell script' }, async () => {
+  const { openTable } = await import('../src/server/host.ts');
+  const { WebSocket } = await import('ws');
+  const { chmodSync } = await import('node:fs');
+  // A stand-in for Tailscale's command line, printing what `tailscale funnel <port>` prints.
+  const bin = dir(), seen = join(bin, 'seen');
+  writeFileSync(seen, '');
+  const cli = join(bin, 'tailscale');
+  writeFileSync(cli, `#!/usr/bin/env node
+const fs = require('node:fs');
+const mode = fs.readFileSync(${JSON.stringify(join(bin, 'mode'))}, 'utf8').trim();
+if (process.argv[3] === 'status') { console.log(mode === 'busy' ? '{"TCP":{"443":{"HTTPS":true}}}' : '{}'); process.exit(0); }
+fs.appendFileSync(${JSON.stringify(seen)}, process.argv.slice(2).join(' ') + '\\n');
+if (mode === 'out') { console.error('Logged out.'); process.exit(1); }
+process.on('SIGTERM', () => { fs.appendFileSync(${JSON.stringify(seen)}, 'closed\\n'); process.exit(0); });
+const ok = () => console.log('Available on the internet:\\n\\nhttps://masa.tail1a2b.ts.net/\\n|-- proxy http://127.0.0.1:' + process.argv[3] + '\\n\\nPress Ctrl+C to exit.');
+if (mode === 'allow') { console.log('Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         https://login.tailscale.com/f/funnel?node=nABC\\n'); setTimeout(ok, 400); } else ok();
+setInterval(() => {}, 1000);
+`);
+  chmodSync(cli, 0o755);
+  const was = process.env.THESEUS_TAILSCALE;
+  process.env.THESEUS_TAILSCALE = cli;
+  const until = async (f: () => unknown, what: string) => { for (let i = 0; i < 150; i++) { if (f()) return; await new Promise(r => setTimeout(r, 20)); } throw new Error('timeout: ' + what); };
+  // A funnel left behind by a table that was killed outright is closed when the table opens again.
+  const data = dir();
+  writeFileSync(join(bin, 'mode'), 'ok');
+  const { spawn } = await import('node:child_process');
+  const orphan = spawn(cli, ['funnel', '9'], { stdio: 'ignore' });
+  writeFileSync(join(data, 'tunnel.pid'), String(orphan.pid));
+  const orphanGone = new Promise(r => orphan.once('exit', r));
+  orphan.unref(); setTimeout(() => orphan.kill('SIGKILL'), 10000).unref(); // never hang the tests
+  await until(() => readFileSync(seen, 'utf8').includes('funnel 9'), 'orphan started');
+  const host = await openTable({ port: 0, host: '127.0.0.1', dataDir: data, extDir: 'extensions', clientDir: 'dist/client', test: true });
+  await orphanGone;
+  assert.ok(!existsSync(join(data, 'tunnel.pid')));
+  const need = () => host.tunnelNeed; // read fresh (it changes under the assertions)
+  try {
+    // Funnel not yet allowed on the tailnet: the GM gets the page to allow it; then the address comes.
+    writeFileSync(join(bin, 'mode'), 'allow');
+    const needs: string[] = [];
+    host.onChange = () => { if (host.tunnelNeed?.url) needs.push(host.tunnelNeed.url); };
+    host.startTunnel('tailscale');
+    await until(() => host.tunnelUrl, 'funnel address');
+    assert.equal(host.tunnelUrl, 'https://masa.tail1a2b.ts.net');
+    assert.deepEqual([...new Set(needs)], ['https://login.tailscale.com/f/funnel?node=nABC']);
+    assert.equal(host.tunnelNeed, undefined, 'nothing is asked once the funnel is open');
+    assert.ok(readFileSync(seen, 'utf8').split('\n').includes(`funnel ${host.port}`), 'the funnel points at the table\'s port');
+    assert.equal(readFileSync(join(data, 'tunnel.pid'), 'utf8').length > 0, true, 'its process is noted, for a table killed outright');
+
+    const gm = new WebSocket(`ws://127.0.0.1:${host.port}/ws`);
+    const inbox: any[] = [];
+    gm.on('message', m => inbox.push(JSON.parse(String(m))));
+    await new Promise(r => gm.on('open', r));
+    gm.send(JSON.stringify({ t: 'hello', gmKey: host.gmKey }));
+    await until(() => inbox.find(m => m.t === 'welcome'), 'welcome');
+    assert.equal(inbox.find(m => m.t === 'welcome').links.bases[0], 'https://masa.tail1a2b.ts.net/', 'the lasting address is the first player link');
+    gm.close();
+
+    host.stopTunnel();
+    await until(() => readFileSync(seen, 'utf8').split('closed').length === 3, 'funnel closed');
+    assert.equal(host.tunnelUrl, undefined);
+    assert.ok(!existsSync(join(data, 'tunnel.pid')));
+
+    // Tailscale settings of the GM's own already on this computer: the table does not mix into them.
+    writeFileSync(join(bin, 'mode'), 'busy');
+    const before = readFileSync(seen, 'utf8');
+    host.startTunnel('tailscale');
+    await until(() => need() && !host.tunnelOn, 'refused');
+    assert.match(need()!.text, /başka bir serve\/funnel ayarı/);
+    assert.equal(readFileSync(seen, 'utf8'), before, 'no funnel was started');
+
+    // Logged out of Tailscale: the GM is told to log in.
+    writeFileSync(join(bin, 'mode'), 'out');
+    host.startTunnel('tailscale');
+    await until(() => !host.tunnelOn, 'funnel gave up');
+    assert.match(need()?.text ?? '', /oturum açık değil/);
+
+    // Not installed at all: the GM gets the download page.
+    process.env.THESEUS_TAILSCALE = join(bin, 'yok');
+    host.startTunnel('tailscale');
+    await until(() => need()?.url === 'https://tailscale.com/download', 'install page');
+
+    // Closing the table closes the funnel with it.
+    process.env.THESEUS_TAILSCALE = cli;
+    writeFileSync(join(bin, 'mode'), 'ok');
+    host.startTunnel('tailscale');
+    await until(() => host.tunnelUrl, 'funnel address again');
+    await host.close();
+    await until(() => readFileSync(seen, 'utf8').split('closed').length === 4, 'funnel closed with the table');
+  } finally {
+    if (was === undefined) delete process.env.THESEUS_TAILSCALE; else process.env.THESEUS_TAILSCALE = was;
+    await host.close();
+  }
+});

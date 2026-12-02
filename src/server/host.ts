@@ -6,8 +6,8 @@
 // standard build back, it crashes, it never starts), this code, which is the standard build's, takes the
 // table back: the way back never depends on the fused build's code.
 import { networkInterfaces } from 'node:os';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { startServer } from './server.ts';
 import { Fusions } from './fusion.ts';
@@ -19,6 +19,42 @@ export interface HostOptions { port: number; dataDir: string; extDir: string; cl
 export const lanAddresses = () => Object.values(networkInterfaces()).flat()
   .filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a!.address);
 
+/**
+ * How players on the internet reach the table:
+ *   quick:     Cloudflare Quick Tunnel (`cloudflared`); a new address every time it opens.
+ *   tailscale: Tailscale Funnel; the same https address every time (this computer's name on the GM's tailnet).
+ */
+export type TunnelKind = 'quick' | 'tailscale';
+
+/** Tailscale's command line: on PATH, or inside the Mac or Windows app. THESEUS_TAILSCALE overrides (tests). */
+export function tailscaleCli() {
+  if (process.env.THESEUS_TAILSCALE) return process.env.THESEUS_TAILSCALE;
+  const inApp = process.platform === 'darwin' ? '/Applications/Tailscale.app/Contents/MacOS/Tailscale'
+    : process.platform === 'win32' ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe') : '';
+  const onPath = (process.env.PATH ?? '').split(process.platform === 'win32' ? ';' : ':').some(d => d && existsSync(join(d, process.platform === 'win32' ? 'tailscale.exe' : 'tailscale')));
+  return !onPath && inApp && existsSync(inApp) ? inApp : 'tailscale';
+}
+
+/**
+ * A tunnel whose table was killed outright (force quit, crash) outlives it: its process number is kept in
+ * the data folder, and the next opening of the table closes it, so the internet address never stays open.
+ */
+function closeOrphanTunnel(dataDir: string, log: (line: string) => void) {
+  const file = join(dataDir, 'tunnel.pid');
+  if (!existsSync(file)) return;
+  try {
+    const pid = Number(readFileSync(file, 'utf8'));
+    if (pid > 0) {
+      // Only if that number is still a tunnel: after a restart it may belong to something else.
+      const what = process.platform === 'win32'
+        ? String(execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH']))
+        : String(execFileSync('ps', ['-p', String(pid), '-o', 'command=']));
+      if (/tailscale|cloudflared/i.test(what)) { process.kill(pid); log('Önceki oturumdan açık kalan internet tüneli kapatıldı.'); }
+    }
+  } catch { /* gone already */ }
+  rmSync(file, { force: true });
+}
+
 /** A fused build asks for the standard build back by exiting with this code. */
 export const BACK_TO_STANDARD = 75;
 
@@ -29,17 +65,25 @@ export async function openTable(o: HostOptions) {
   if (o.standard && Fusions.selected(o.dataDir)) { Fusions.select(o.dataDir, undefined); log('Standart sürümle açılıyor (hızlandırılmış sürüm seçimi kaldırıldı).'); }
   let port = o.port, srv: Server | undefined, child: ChildProcess | undefined, fused: string | undefined, closing = false;
   let down: string | undefined; // why the table is closed, when going back to the standard build failed
-  let tunnel: ChildProcess | undefined, tunnelUrl: string | undefined, lan: string[] = [];
+  let tunnel: ChildProcess | undefined, tunnelUrl: string | undefined, tunnelKind: TunnelKind | undefined, lan: string[] = [];
+  // What the tunnel needs from the GM before it can open (Tailscale: log in, or allow Funnel on the tailnet).
+  let tunnelNeed: { text: string; url?: string } | undefined;
+  let tunnelTry = 0, tunnelChecking = false; // Tailscale: its settings are checked before the funnel opens
+  const pidFile = join(o.dataDir, 'tunnel.pid');
+  closeOrphanTunnel(o.dataDir, log);
   const keys = () => JSON.parse(readFileSync(join(o.dataDir, 'table.json'), 'utf8')) as { gmKey: string; joinKey: string };
   // The GM's screen lists the addresses players can actually reach: the tunnel first, then the local network.
   const bases = () => [...(tunnelUrl ? [tunnelUrl + '/'] : []), ...lan];
   const share = () => { srv?.setPlayerBases(bases()); child?.connected && child.send({ t: 'bases', bases: bases() }); };
 
   async function standard() {
+    const was = port;
     srv = await startServer({ port, host: o.host, dataDir: o.dataDir, extDir: o.extDir, clientDir: o.clientDir, test: o.test, onFusion: id => { void switchTo(id); } });
     port = srv.port; fused = undefined;
     lan = lanAddresses().map(h => `http://${h}:${port}/`);
     share(); host.onChange?.();
+    // The old port belongs to someone else now: a tunnel left pointing there would put that on the internet.
+    if (was && was !== port && (tunnel || tunnelChecking)) { const k = tunnelKind!; host.stopTunnel(); host.startTunnel(k); }
   }
 
   /** Run the table on fused build `id`; if it does not come up, back to the standard build. */
@@ -127,6 +171,64 @@ export async function openTable(o: HostOptions) {
     });
   }
 
+  function openTunnel(kind: TunnelKind) {
+    const quick = kind === 'quick';
+    log(quick ? 'İnternet tüneli açılıyor (Cloudflare Quick Tunnel)…' : 'İnternet tüneli açılıyor (Tailscale Funnel)…');
+    // Tailscale's foreground mode: the funnel lives as long as this process (see closeOrphanTunnel for a table killed outright).
+    const t = (tunnel = quick
+      ? spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'ignore', 'pipe'] })
+      : spawn(tailscaleCli(), ['funnel', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] }));
+    if (t.pid) writeFileSync(pidFile, String(t.pid));
+    const allowing = 'Tailscale Funnel bu ağda henüz açık değil. Açılan Tailscale sayfasında izin ver; tünel kendiliğinden açılır.';
+    let said = '';
+    const read = (b: Buffer) => {
+      if (tunnel !== t) return;
+      said = (said + b).slice(-4000);
+      // Tailscale names the address after "Available on the internet:"; other messages may mention the host too.
+      const from = quick ? 0 : said.indexOf('Available on the internet');
+      const url = from < 0 ? undefined : [...said.slice(from).matchAll(quick ? /https:\/\/[a-z0-9-]+\.trycloudflare\.com/g : /https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net/gi)]
+        .map(m => m[0]).find(u => u !== 'https://api.trycloudflare.com');
+      if (url && !tunnelUrl) {
+        tunnelUrl = url.toLowerCase(); tunnelNeed = undefined; share(); host.onChange?.();
+        log(`İnternet linkleri (${quick ? 'bu oturum için; tünel her açılışta yeni bir adres alır' : 'kalıcı adres; her oturumda aynı'}):\n  GM:      ${tunnelUrl}/#gm=${host.gmKey}\n  Oyuncu:  ${tunnelUrl}/#join=${host.joinKey}\n  (Adresin her yerde çalışması 10–30 saniye sürebilir.${quick ? ' Oyuncular yeni linkle aynı adı girince eski kimliklerine döner.' : ''})`);
+        return;
+      }
+      // Funnel not allowed on the tailnet yet: Tailscale prints a page to allow it and waits. The latest page counts.
+      const allow = !quick && !tunnelUrl && [...said.matchAll(/https:\/\/login\.tailscale\.com\/\S+/g)].pop()?.[0];
+      if (allow && tunnelNeed?.url !== allow) {
+        tunnelNeed = { text: allowing, url: allow };
+        host.onChange?.();
+        log(`Tailscale Funnel'a izin vermek için bu sayfayı aç (bir kez gerekir):\n  ${allow}`);
+      }
+    };
+    t.stdout?.on('data', read);
+    t.stderr!.on('data', read);
+    const gone = () => { tunnel = undefined; tunnelUrl = undefined; share(); rmSync(pidFile, { force: true }); };
+    t.on('error', (e: NodeJS.ErrnoException) => {
+      if (tunnel !== t) return;
+      // A program that could not start never sends 'exit': the tunnel is closed here, so it can be tried again.
+      gone();
+      if (e.code === 'ENOENT') {
+        tunnelNeed = quick
+          ? { text: 'İnternetten katılım için bu bilgisayarda cloudflared kurulu olmalı.', url: 'https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/' }
+          : { text: 'Kalıcı adres için bu bilgisayarda Tailscale kurulu ve oturum açık olmalı.', url: 'https://tailscale.com/download' };
+        log(`${quick ? 'cloudflared' : 'Tailscale'} bulunamadı. Kurulum: ${tunnelNeed.url}\nMasa yerel ağda çalışmaya devam ediyor.`);
+      } else log('Tünel başlatılamadı: ' + e.message);
+      host.onChange?.();
+    });
+    t.on('exit', (code, signal) => {
+      if (tunnel !== t) return;
+      gone();
+      const tail = said.trim().split('\n').slice(-2).join(' ').slice(0, 300);
+      if (!quick && tunnelNeed?.text === allowing) tunnelNeed = { text: 'Tailscale, Funnel izni verilmeden durdu. Sayfada izin verip yeniden dene.', url: tunnelNeed.url };
+      else if (!quick && !tunnelNeed && /logged out|not logged in|NeedsLogin|log in/i.test(said)) tunnelNeed = { text: 'Tailscale\'de oturum açık değil. Tailscale uygulamasını açıp giriş yap, sonra yeniden dene.' };
+      else if (!quick && !tunnelNeed && code) tunnelNeed = { text: 'Tailscale Funnel açılamadı: ' + tail };
+      host.onChange?.();
+      if (!closing) log(`Tünel kapandı (${signal ?? 'kod ' + code})${tunnelNeed ? ': ' + tunnelNeed.text : ''}; internetteki oyuncular bağlanamaz. Masa yerel ağda çalışıyor.`);
+    });
+    host.onChange?.();
+  }
+
   const host = {
     get port() { return port; },
     get gmKey() { return srv?.ids.gmKey ?? keys().gmKey; },
@@ -139,8 +241,6 @@ export async function openTable(o: HostOptions) {
     /** Set when the table is closed because the standard build could not be opened again; retry() tries again. */
     get down() { return down; },
     retry: () => back(),
-    get tunnelUrl() { return tunnelUrl; },
-    get tunnelOn() { return !!tunnel; },
     /** Called when the tunnel's address appears or goes away, or the table changes build. */
     onChange: undefined as undefined | (() => void),
     /** Back to the standard build now (the desktop app's menu): needs nothing from the fused build. */
@@ -153,33 +253,46 @@ export async function openTable(o: HostOptions) {
       log('Standart sürüme dönüldü.');
       await back();
     },
-    /** Cloudflare Quick Tunnel: needs `cloudflared` installed; a new address every time it opens. */
-    startTunnel() {
-      if (tunnel) return;
-      log('İnternet tüneli açılıyor (Cloudflare Quick Tunnel)…');
-      const t = (tunnel = spawn('cloudflared', ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`], { stdio: ['ignore', 'ignore', 'pipe'] }));
-      t.stderr!.on('data', (b: Buffer) => {
-        const url = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(b))?.[0];
-        if (!url || tunnelUrl || url === 'https://api.trycloudflare.com' || tunnel !== t) return;
-        tunnelUrl = url; share(); host.onChange?.();
-        log(`İnternet linkleri (bu oturum için; tünel her açılışta yeni bir adres alır):\n  GM:      ${url}/#gm=${host.gmKey}\n  Oyuncu:  ${url}/#join=${host.joinKey}\n  (Adresin her yerde çalışması 10–30 saniye sürebilir. Oyuncular yeni linkle aynı adı girince eski kimliklerine döner.)`);
+    get tunnelUrl() { return tunnelUrl; },
+    get tunnelOn() { return !!tunnel || tunnelChecking; },
+    get tunnelKind() { return tunnelKind; },
+    /** Set while the tunnel waits for the GM, or after it could not open: `text` says what to do, `url` is the page to open, if any. */
+    get tunnelNeed() { return tunnelNeed; },
+    /** Open the internet tunnel of this kind (another kind already open is closed first). */
+    startTunnel(kind: TunnelKind = 'quick') {
+      if (host.tunnelOn && tunnelKind === kind) return;
+      if (host.tunnelOn) host.stopTunnel();
+      tunnelKind = kind; tunnelNeed = undefined;
+      const go = ++tunnelTry;
+      if (kind === 'quick') return void openTunnel(kind);
+      // Tailscale settings already on this computer (`tailscale serve`/`funnel --bg`) are the GM's own:
+      // the table does not mix itself into them.
+      tunnelChecking = true; host.onChange?.();
+      execFile(tailscaleCli(), ['funnel', 'status', '--json'], (err, out) => {
+        if (go !== tunnelTry) return; // stopped meanwhile
+        tunnelChecking = false;
+        if ((err as NodeJS.ErrnoException | null)?.code === 'ENOENT') {
+          tunnelNeed = { text: 'Kalıcı adres için bu bilgisayarda Tailscale kurulu ve oturum açık olmalı.', url: 'https://tailscale.com/download' };
+          log(`Tailscale bulunamadı. Kurulum: ${tunnelNeed.url}\nMasa yerel ağda çalışmaya devam ediyor.`);
+          return void host.onChange?.();
+        }
+        let config: object = {};
+        try { config = JSON.parse(String(out)); } catch { /* not running or logged out: the funnel itself says so */ }
+        if (!err && config && Object.keys(config).length) {
+          tunnelNeed = { text: 'Bu bilgisayarda Tailscale\'de başka bir serve/funnel ayarı açık; masa ona karışmasın diye açılmadı. O ayar artık gerekmiyorsa terminalde "tailscale funnel reset" ile kaldırıp yeniden dene.' };
+          log(tunnelNeed.text);
+          return void host.onChange?.();
+        }
+        openTunnel(kind);
       });
-      t.on('error', (e: NodeJS.ErrnoException) => {
-        if (e.code === 'ENOENT') log('cloudflared bulunamadı. Kurulum: https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/\nMasa yerel ağda çalışmaya devam ediyor.');
-        else log('Tünel başlatılamadı: ' + e.message);
-      });
-      t.on('exit', (code, signal) => {
-        if (tunnel !== t) return;
-        tunnel = undefined; tunnelUrl = undefined; share(); host.onChange?.();
-        if (!closing) log(`Tünel kapandı (${signal ?? 'kod ' + code}); internetteki oyuncular bağlanamaz. Masa yerel ağda çalışıyor.`);
-      });
-      host.onChange?.();
     },
     stopTunnel() {
       const t = tunnel;
-      if (!t) return;
+      tunnelNeed = undefined; tunnelTry++; tunnelChecking = false;
+      if (!t) return void host.onChange?.();
       tunnel = undefined; tunnelUrl = undefined; share(); host.onChange?.();
       t.kill();
+      rmSync(pidFile, { force: true });
       log('İnternet tüneli kapatıldı.');
     },
     async close() {
@@ -189,7 +302,7 @@ export async function openTable(o: HostOptions) {
     },
   };
   // Never leave a public tunnel, or a fused build, running behind us.
-  process.on('exit', () => { closing = true; tunnel?.kill(); child?.kill(); });
+  process.on('exit', () => { closing = true; if (tunnel) { tunnel.kill(); rmSync(pidFile, { force: true }); } child?.kill(); });
 
   // A fused build was checked against the standard build it was chosen on. If this installation has changed
   // since (an update, maybe with a new data format), the old build must not open the data: back to standard.

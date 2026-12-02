@@ -37,7 +37,7 @@ Aynı ağdaki (ev Wi-Fi'ı) cihazlar, terminalde yazan yerel IP'li linkle bağla
 Terminal açmadan masayı başlatmak için bilgisayar uygulamasını kullan.
 
 - **Masayı aç:** masayı bu bilgisayarda başlatır ve seni GM olarak içeri alır. Oyuncu linkleri masanın üstünde, "Kopyala" düğmeleriyle durur.
-- **İnternetten katılım:** üst menüdeki **Masa → İnternetten katılım** ile tünel açılır ve kapanır. Bunun için cloudflared kurulu olmalı. Tünel açılınca internet linki de listeye eklenir.
+- **İnternetten katılım:** üst menüdeki **Masa → İnternetten katılım**'dan seç: kapalı, geçici adres (Cloudflare; cloudflared kurulu olmalı) ya da kalıcı adres (Tailscale Funnel; Tailscale kurulu ve oturum açık olmalı). Açılınca internet linki de listeye eklenir. Bir şey eksikse uygulama neyin eksik olduğunu söyler ve gereken sayfayı açar.
 - **Masaya katıl:** bilgisayardaki bir oyuncu, GM'in gönderdiği linki buraya yapıştırır.
 - **Oyunun verisi:** kullanıcı klasöründe durur. Yeri başlangıç ekranının altında yazar; **Masa → Oyun verisinin klasörünü aç** ile de açılır. Ajanın `npm run ext -- propose` komutu masayı orada kendiliğinden bulur.
 
@@ -48,7 +48,7 @@ Kurulum dosyaları henüz imzalı değil, sistem ilk açılışta uyarır:
 - **Windows:** "Ek bilgi → Yine de çalıştır" de. Masayı ilk açışta güvenlik duvarı sorarsa özel ağlara izin ver; yoksa aynı ağdaki oyuncular bağlanamaz.
 - **macOS:** ilk denemeden sonra Sistem Ayarları → Gizlilik ve Güvenlik'te "Yine de Aç"a bas.
 
-İnternetten katılım için GM'in bilgisayarında cloudflared kurulu olmalı: Cloudflare'in indirme sayfasından, Mac'te `brew install cloudflared` ile.
+İnternetten katılım için GM'in bilgisayarında Tailscale ya da cloudflared kurulu olmalı: Tailscale kendi indirme sayfasından; cloudflared Cloudflare'in indirme sayfasından, Mac'te `brew install cloudflared` ile.
 
 Kaynaktan çalıştırmak için: `npm run desktop`.
 
@@ -59,10 +59,23 @@ Oyuncu linkini aç ve ana ekrana ekle:
 - **iPhone:** Safari'de Paylaş → Ana Ekrana Ekle.
 
 Uygulama tam ekran açılır ve seni masaya aynı kimlikle döndürür.
-- **Android'de https gerekir:** tam uygulama olarak kurulum yalnızca https adreslerde (internet tüneli linki) olur. Yerel ağ adresinde sadece tarayıcıda açılan bir kısayol eklenir.
-- **Tünel adresi her açılışta değişir:** eski adresten kurulan uygulama, masaya ulaşamadığını söyleyen bir sayfa gösterir. GM'in gönderdiği yeni linki açıp yeniden kur.
+- **Android'de https gerekir:** tam uygulama olarak kurulum yalnızca https adreslerde (internet linki) olur. Yerel ağ adresinde sadece tarayıcıda açılan bir kısayol eklenir.
+- **Kalıcı adreste (Tailscale) uygulama her oturumda çalışır.** Geçici adreste (Cloudflare) adres her açılışta değişir: eski adresten kurulan uygulama, masaya ulaşamadığını söyleyen bir sayfa gösterir. GM'in gönderdiği yeni linki açıp yeniden kur.
 
 ## İnternetten oynamak
+
+İki yol var. İkisinde de internete yalnız masa açılır, bilgisayarın geri kalanı açılmaz; katılmak için oyuncu linki gerekir. GM linkini kimseyle paylaşma.
+
+**Kalıcı adres (Tailscale Funnel):** her oturumda aynı link, telefona kurulan uygulama her seferinde çalışır.
+
+1. [Tailscale](https://tailscale.com/download) kur ve ücretsiz bir hesapla giriş yap.
+2. `npm start -- --tailscale` ile başlat (ya da uygulamada **Masa → İnternetten katılım → Kalıcı adres**).
+3. İlk seferde Tailscale, Funnel'a izin vermen için bir sayfa linki verir; aç ve izin ver. Bir kez gerekir.
+4. Adres bilgisayarının Tailscale'deki adıdır (`https://<bilgisayar>.<ağ>.ts.net`). Bu ad internette görünür; istersen Tailscale yönetim panelinden makinenin adını değiştir.
+
+Funnel yalnız masa açıkken açıktır; masa kapanınca kendisi de kapanır. Masa çöker ya da zorla kapatılırsa Funnel, masa bir sonraki açılışta kapatılır. Bu bilgisayarda Tailscale'de kendi `serve`/`funnel` ayarın varsa masa ona dokunmaz ve açılmaz.
+
+**Geçici adres (Cloudflare Quick Tunnel):** hesap gerekmez.
 
 1. [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) kur.
 2. `npm start -- --tunnel` ile başlat.
