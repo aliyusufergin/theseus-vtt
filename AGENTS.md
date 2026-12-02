@@ -11,6 +11,8 @@ The GM speaks Turkish (unless they write to you otherwise). Anything they will r
 3. **Run** `npm run ext -- test workshop/<name>` until every scenario holds.
    - It runs each scenario on a fresh in-memory table with every extension in `extensions/` installed, plus yours. It takes seconds.
    - It prints what each scenario changed in the table's state: the net difference between the empty table and the table at the end, with who can see each record.
+   - If your extension has a `ui`, it also opens the table each scenario left behind in a headless browser with the real client: as the GM (desktop) and as each of the scenario's players (phone; a player "Oyuncu" if the scenario had none). It reports whether your panel shows anything and whether you drew on the map, and saves a screenshot of each screen. **An error in the page fails the scenario. Look at the screenshots** (their folder is printed at the end): they are what the GM and the players will see. Write scenarios that leave the table in the states worth seeing.
+   - It needs Playwright's Chromium (`npx playwright install --with-deps chromium`). Only if that cannot be installed, `--no-ui` skips the look; then tell the GM the UI was not checked.
 4. **Run** `npm run typecheck` (it covers `workshop/`).
 5. **Propose it to the table:** `npm run ext -- propose workshop/<name>` (several folders go as one proposal).
    - The table must be running on this machine (`npm start`).
@@ -191,4 +193,4 @@ A scenario fails if:
 - any extension throws, in a command or in a reaction,
 - it does not finish within 10 seconds.
 
-The fake table runs the rules only. Check UI code by reading it carefully and keeping it simple. The GM sees it working once installed.
+The scenario code itself drives the rules only: clicking in the UI is not scripted. The UI is checked by the look at the end of each scenario (above), so keep the UI a plain rendering of the state, with commands behind its buttons.

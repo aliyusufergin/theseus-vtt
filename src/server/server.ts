@@ -16,7 +16,8 @@ import { exportTable } from './transfer.ts';
 const MAX_PROPOSAL_BYTES = 20 * 1024 * 1024;
 
 /** proposalMs: how long a proposal's scenarios may run on the server (tests shorten it). */
-export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number }
+/** existing: serve this table as it is (the fake table, for looking at extensions' UI) instead of loading one from dataDir. */
+export interface ServerOptions { port: number; host?: string; dataDir: string; extDir: string; clientDir: string; table?: TableOptions; proposalMs?: number; existing?: Table }
 
 const HEADERS = {
   'content-security-policy': "object-src 'none'; base-uri 'none'",
@@ -27,9 +28,13 @@ const HEADERS = {
 
 export async function startServer(o: ServerOptions) {
   const assets = new Assets(o.dataDir);
-  const store = new Store(o.dataDir);
-  Proposals.recover(o.dataDir, store); // a rollback cut short by a crash is finished first
-  const table = new Table(store, { ...o.table, assets });
+  let table: Table;
+  if (o.existing) table = o.existing;
+  else {
+    const store = new Store(o.dataDir);
+    Proposals.recover(o.dataDir, store); // a rollback cut short by a crash is finished first
+    table = new Table(store, { ...o.table, assets });
+  }
   const ids = new Identity(o.dataDir);
   // Built-in extensions from the folder; ones the GM approved later (data/extensions) replace them by name.
   const extensions = async () => {
@@ -37,7 +42,7 @@ export async function startServer(o: ServerOptions) {
     const replaced = new Set(approved.map(r => r.ok ? r.source.manifest.name : r.folder));
     return [...(await readExtensions(o.extDir)).filter(r => !replaced.has(r.ok ? r.source.manifest.name : r.folder)), ...approved];
   };
-  for (const r of await extensions()) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
+  if (!o.existing) for (const r of await extensions()) r.ok ? await table.install(r.source) : table.fail(r.folder, '?', r.error);
   const proposals = new Proposals(o.dataDir, table, extensions, o.proposalMs);
 
   // Per connection: who it is, and which records it currently holds (ext NUL coll NUL id).

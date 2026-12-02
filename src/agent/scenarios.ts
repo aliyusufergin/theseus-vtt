@@ -9,7 +9,9 @@ import { manifestProblem } from '../core/validate.ts';
 
 export interface Change { ext: string; coll: string; id: string; before?: unknown; after?: unknown; visibleTo?: Visibility }
 /** users: the scenario's player ids → names, to say who can see a change. */
-export interface ScenarioResult { ext: string; name: string; ok: boolean; error?: string; changes: Change[]; users: Record<string, string>; ms: number }
+export interface ScenarioResult { ext: string; name: string; ok: boolean; error?: string; changes: Change[]; users: Record<string, string>; ms: number; ui?: UiLook[] }
+/** The table a scenario left, as one user's browser shows it (see ui-check.ts). */
+export interface UiLook { user: string; errors: string[]; panel: boolean; drew: boolean; shot: string }
 
 const TIMEOUT_MS = 10_000;
 
@@ -54,11 +56,15 @@ export function newExtensionProblems(tested: ExtensionSource[], all: ExtensionSo
   });
 }
 
-/** Each scenario runs on its own fake table with all of `sources` installed. */
-export async function runScenarios(sources: ExtensionSource[], scenarios: { ext: string; list: Scenario[] }[]): Promise<ScenarioResult[]> {
+/**
+ * Each scenario runs on its own fake table with all of `sources` installed. `after` sees the table
+ * the scenario left behind, before it is thrown away (the command line looks at the UI there).
+ */
+export async function runScenarios(sources: ExtensionSource[], scenarios: { ext: string; list: Scenario[] }[],
+  after?: (t: FakeTable, r: ScenarioResult, i: number) => Promise<void>): Promise<ScenarioResult[]> {
   const out: ScenarioResult[] = [];
   for (const { ext, list } of scenarios) {
-    for (const s of list) {
+    for (const [i, s] of list.entries()) {
       const t = await FakeTable.create(sources);
       const before = structuredClone(t.table.state.exts);
       const started = performance.now();
@@ -73,8 +79,9 @@ export async function runScenarios(sources: ExtensionSource[], scenarios: { ext:
       } catch (e) {
         error = (e instanceof Error ? e.message : String(e)) + (t.problems.length ? ` (eklenti hatası: ${t.problems.join('; ')})` : '');
       } finally { clearTimeout(timer); }
-      out.push({ ext, name: s.name, ok: !error, ...(error ? { error } : {}), changes: diff(before, t.table.state.exts), users: t.names(), ms: Math.round(performance.now() - started) });
-      t.close();
+      const r: ScenarioResult = { ext, name: s.name, ok: !error, ...(error ? { error } : {}), changes: diff(before, t.table.state.exts), users: t.names(), ms: Math.round(performance.now() - started) };
+      out.push(r);
+      try { await after?.(t, r, i); } finally { t.close(); }
     }
   }
   return out;

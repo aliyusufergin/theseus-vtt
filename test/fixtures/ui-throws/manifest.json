@@ -1,0 +1,1 @@
+{ "name": "ui-throws", "version": "1.0.0", "api": 1, "rules": "rules.ts", "ui": "ui.ts" }

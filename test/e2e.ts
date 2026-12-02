@@ -2,7 +2,7 @@
 // reload, server restart with automatic reconnect, and a throwing extension installed live.
 // Run: npm run test:e2e   (needs Playwright's Chromium; see .work/knowledge.md → Ortam)
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, devices, type Page, type BrowserContext } from 'playwright';
@@ -323,6 +323,15 @@ assert.ok(!bora2Frames.some(f => f.includes('4321')), 'monster hp still never re
 await until(() => gm2.locator('[data-ext="map"] canvas').count().then(n => n > 0), 'map drawn');
 await srv2.close();
 step('GM tarayıcıdan dışa aktardı; dosya, hiç yerleşik eklentisi olmayan başka bir kuruluma açıldı: GM ve Bora masayı aynı gördü, eklentiler dosyadan geldi, canavar canı yine Bora\'ya ulaşmadı');
+
+// The agent's UI check: each scenario's table opened in a headless browser as the GM and the players.
+const uiOut = await new Promise<string>(res => execFile('node', ['dist/agent/cli.js', 'test', 'test/fixtures/ui-throws', 'test/fixtures/marker', '--json'], (_e, out) => res(out)));
+const looks = JSON.parse(uiOut) as { ext: string; name: string; ok: boolean; error?: string; ui?: { user: string; errors: string[]; panel: boolean; drew: boolean; shot: string }[] }[];
+const [quiet, broke, marker] = looks;
+assert.ok(quiet.ok && quiet.ui!.every(l => l.panel && !l.drew && !l.errors.length), 'ui-throws without a note: panel shown, no errors');
+assert.ok(!broke.ok && /arayüz hatası/.test(broke.error!) && broke.ui!.length === 2 && broke.ui!.every(l => l.errors.some(e => e.includes("reading 'text'"))), 'a UI that throws fails the scenario, for the GM and the player');
+assert.ok(marker.ok && marker.ui!.every(l => !l.panel && l.drew && existsSync(l.shot)), 'a map-only UI is seen drawing, with a screenshot');
+step('Ajanın arayüz sınaması: hata fırlatan arayüz senaryoyu düşürdü; sadece haritaya çizen arayüzün çizdiği görüldü, ekran görüntüsü alındı');
 
 await browser.close();
 await srv.close();

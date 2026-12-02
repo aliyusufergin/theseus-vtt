@@ -3,17 +3,21 @@
 //                             extension in extensions/. The fake tables have every extension of
 //                             extensions/ installed, with the given folders added or replacing
 //                             one of the same name.
+//                             Extensions with a UI are also opened in a headless browser at the end of
+//                             each scenario, as the GM and as each player (--no-ui skips this).
 //   propose folder…           test, then send the extensions to the running table (this machine,
 //                             --data ./data) for the GM to approve in the browser.
 import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readExtension, readExtensions } from '../server/extensions.ts';
 import { bundleScenarios, dependents, loadScenarios, newExtensionProblems, runScenarios, type ScenarioResult } from './scenarios.ts';
 import type { ExtensionSource } from '../core/types.ts';
 import type { Scenario } from './fake.ts';
+import { UiCheck } from './ui-check.ts';
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, extensions: { type: 'string', default: 'extensions' }, data: { type: 'string', default: 'data' } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'no-ui': { type: 'boolean' }, extensions: { type: 'string', default: 'extensions' }, data: { type: 'string', default: 'data' } } });
 const [cmd, ...folders] = positionals;
 
 if (!(cmd === 'test' || (cmd === 'propose' && folders.length))) {
@@ -53,7 +57,21 @@ if (folders.length) for (const d of dependents([...sources.values()], new Set(te
   catch (e) { console.error(`✗ ${d.ext}: senaryolar okunamadı: ${(e as Error).message}`); broken = true; }
 }
 
-const results = await runScenarios([...sources.values()], scenarios);
+// The UI of the extensions being tried, on the table each of their scenarios left behind.
+const withUi = new Set(tested.filter(t => sources.get(t.ext)?.ui !== undefined).map(t => t.ext));
+const shots = join(tmpdir(), 'theseus-ui');
+let ui: UiCheck | undefined;
+if (withUi.size && !values['no-ui']) {
+  const u = await UiCheck.open(shots);
+  if ('error' in u) { console.error('✗ arayüz sınanamadı: ' + u.error); broken = true; } else ui = u;
+}
+const results = await runScenarios([...sources.values()], scenarios, async (t, r, i) => {
+  if (!ui || !withUi.has(r.ext)) return;
+  r.ui = await ui.look(t, r.ext, String(i + 1).padStart(2, '0'));
+  const bad = r.ui.filter(l => l.errors.length).map(l => `${l.user}: ${l.errors.join(' | ')}`);
+  if (bad.length) { r.ok = false; r.error = (r.error ? r.error + '; ' : '') + 'arayüz hatası: ' + bad.join('; '); }
+});
+await ui?.close();
 if (values.json) console.log(JSON.stringify(results, null, 2));
 else print(results);
 const failed = broken || results.some(r => !r.ok);
@@ -91,7 +109,10 @@ function print(results: ScenarioResult[]) {
       const data = JSON.stringify(c.after ?? c.before);
       console.log(`      ${what}: ${c.ext}/${c.coll}/${c.id}${who}  ${data.length > 160 ? data.slice(0, 157) + '…' : data}`);
     }
+    for (const l of r.ui ?? [])
+      console.log(`      arayüz, ${l.user}${l.user === 'GM' ? '' : ' (telefon)'}: ${l.panel ? 'panelde bir şey var' : 'panel boş'}, ${l.drew ? 'haritaya çizdi' : 'haritaya çizmedi'}${l.errors.length ? ', HATA' : ''}  ${l.shot}`);
   }
   const bad = results.filter(r => !r.ok).length;
   console.log(`\n${results.length - bad}/${results.length} senaryo tuttu`);
+  if (results.some(r => r.ui)) console.log(`Arayüz görüntüleri: ${shots} (her senaryonun sonunda GM'in ve oyuncuların ekranı; bak ve beklediğin gibi mi kontrol et)`);
 }
