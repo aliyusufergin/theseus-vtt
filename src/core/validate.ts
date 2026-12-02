@@ -36,5 +36,19 @@ export function validateOps(raw: unknown): Op[] {
   });
 }
 
+/**
+ * What is wrong with a manifest, in the GM's language; undefined if nothing.
+ * strict: a new extension (proposal, `ext test`) must declare `api`. One saved before `api`
+ * existed (approved, exported, rollback copies) loads as a legacy extension instead.
+ */
+export function manifestProblem(m: any, api: number, strict = false): string | undefined {
+  if (!m || typeof m !== 'object' || !validName(m.name) || typeof m.version !== 'string') return 'manifest needs a valid name and version';
+  if (m.api === undefined && !strict) return undefined;
+  if (m.api === undefined) return `manifest'te "api" yok; bu masa API ${api} ile çalışıyor ("api": ${api} ekle)`;
+  if (m.api !== api) return `bu eklenti API ${m.api} için yazılmış; bu masa API ${api} ile çalışıyor`;
+  if (m.needs !== undefined && (!Array.isArray(m.needs) || !m.needs.every((n: unknown) => validName(n) && n !== m.name))) return 'manifest "needs" must be a list of other extensions\' names';
+  return undefined;
+}
+
 /** Also refuses '__proto__', 'constructor' etc., which would otherwise write to Object.prototype. */
 export function validName(s: unknown): s is string { return typeof s === 'string' && NAME.test(s) && !(s in Object.prototype); }

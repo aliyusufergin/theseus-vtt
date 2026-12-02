@@ -1,1 +1,1 @@
-{ "name": "bad", "version": "1.0.0", "rules": "rules.ts", "ui": "ui.ts" }
+{ "name": "bad", "version": "1.0.0", "api": 1, "rules": "rules.ts", "ui": "ui.ts" }

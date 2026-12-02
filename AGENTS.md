@@ -14,7 +14,7 @@ The GM speaks Turkish (unless they write to you otherwise). Anything they will r
 4. **Run** `npm run typecheck` (it covers `workshop/`).
 5. **Propose it to the table:** `npm run ext -- propose workshop/<name>` (several folders go as one proposal).
    - The table must be running on this machine (`npm start`).
-   - The table reruns your scenarios with the extensions it actually has installed.
+   - The table reruns your scenarios with the extensions it actually has installed. If your extension replaces one that others need (see `needs`), their scenarios run too, and `ext test` runs them as well.
    - The GM sees each scenario's sentence, whether it held, and what it changed, and clicks "Kur" or "Reddet". Nothing reaches the live table before that.
    - To change something after the GM rejected it, bump `version` and propose again.
 6. **Tell the GM** in plain words what the feature does and what to look at in the proposal. Saying "done" is not the check: the scenario run is.
@@ -27,7 +27,7 @@ If the feature needs another feature that does not exist yet (for example an ini
 
 ```
 workshop/<name>/
-  manifest.json   { "name": "<name>", "version": "0.1.0", "rules": "rules.ts", "ui": "ui.ts", "slot": "side" }
+  manifest.json   { "name": "<name>", "version": "0.1.0", "api": 1, "rules": "rules.ts", "ui": "ui.ts", "slot": "side" }
   rules.ts        runs on the server: commands, reactions, visibility
   ui.ts           runs in every browser at the table: a panel, and/or drawing on the map
   scenarios.ts    the checks
@@ -37,6 +37,8 @@ Here is what each piece is for (`rules.ts` and `ui.ts` may import from each othe
 
 - **`name`:** letters, digits, `-` and `_`. It is also the extension's data namespace. Installing an extension under an existing name replaces that extension and keeps its data.
 - **`rules` and `ui`:** both optional. Both are bundled with esbuild, so TypeScript and pure-JS npm packages work. Native packages (like `sharp`) cannot be bundled; heavy work goes through `ctx` instead.
+- **`api`:** required; the extension API you write for. This table speaks API `1`; an extension written for another API does not load.
+- **`needs`:** optional, e.g. `"needs": ["map"]`: the other extensions yours depends on, by name: ones whose data you read with `ctx.ext(...)`, whose changes you react to, or whose UI api you `table.use(...)`. If one is missing the GM is told. When someone later replaces one of them, the table reruns **your** scenarios against the replacement and shows the GM whether yours still holds. So list every dependency, and keep your scenarios.
 - **`slot`:** `side` (default) is a panel in the side column; `main` is the large central area, which the map uses.
 
 Study the built-in examples in `extensions/`:
@@ -85,8 +87,8 @@ The full API is the `Ctx` and `Rules` types in `src/core/table.ts`. They are the
 
 **Hooks**
 
-- **`react(ctx, change)`:** called after another extension's change is committed (`change.ext`, `change.ops`). It may write your own data. Example: "when a token's hp reaches 0, mark it dead."
-- **`see(user, rec, own)`:** an extra rule for what players may receive (the GM always receives everything). It is rarely needed, must be fast, and may look only at `rec` and your own data `own`.
+- **`react(ctx, change)`:** called after another extension's change is committed (`change.ext`, `change.ops`). It may write your own data. Example: "when a token's hp reaches 0, mark it dead." **Required with it: `reactTo: ['tokens']`**, the extensions whose changes you react to; you are called only for those. `['*']` means every change and slows every action at the table.
+- **`see(user, rec, own)`:** an extra rule for what players may receive (the GM always receives everything). It is rarely needed, must be fast, and may look only at `rec` and your own data `own`. **Required with it: `seeWhen: ['x', 'y']`**, the fields a record's data must have for your rule to be asked about it (fog only cares about records with a place on the map). `['*']` means every record and slows the whole table.
 
 ### Hidden information
 

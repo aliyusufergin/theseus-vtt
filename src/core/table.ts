@@ -2,10 +2,10 @@
 // ops to the log, and tells listeners what changed. Extensions run with full rights in this
 // process (the user's decision); the table only keeps one extension's error from ending the session.
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import type { ExtensionSource, ExtState, ExtStatus, LogEntry, Op, Projection, Rec, TableState, User } from './types.ts';
+import { API, type ExtensionSource, type ExtState, type ExtStatus, type LogEntry, type Op, type Projection, type Rec, type TableState, type User } from './types.ts';
 import { applyEntry } from './store.ts';
 import { canSee } from './visibility.ts';
-import { validName, validateOps } from './validate.ts';
+import { manifestProblem, validName, validateOps } from './validate.ts';
 import type { Assets } from './assets.ts';
 import { Images, type Rect, type Tile } from './images.ts';
 
@@ -51,13 +51,17 @@ export interface SeenRecord { ext: string; coll: string; id: string; data: any }
 
 export interface Rules {
   commands?: Record<string, (ctx: Ctx, args: any) => unknown>;
-  /** Called after another extension's change has been committed; may write its own data. */
+  /** Called after a change by one of the extensions in `reactTo` has been committed; may write its own data. */
   react?: (ctx: Ctx, change: { ext: string; ops: Op[] }) => unknown;
+  /** Required with `react`: the extensions whose changes it reacts to, or ['*'] for every change (slow). */
+  reactTo?: string[];
   /**
    * Extra visibility rule for players (the GM always sees everything): return false to keep a record
    * from a player. Must be fast and depend only on the record and this extension's own data (`own`).
    */
   see?: (user: User, rec: SeenRecord, own: Reader) => boolean;
+  /** Required with `see`: it is asked only about records whose data has all of these fields, or ['*'] for every record (slow). */
+  seeWhen?: string[];
 }
 
 interface Loaded { source: ExtensionSource; rules?: Rules; failed?: string }
@@ -100,7 +104,7 @@ export class Table {
 
   /** The whole table at one moment, in turn with commands: state, where the log is, what is installed and what is stopped. */
   capture(): Promise<{ state: TableState; seq: number; sources: ExtensionSource[]; stopped: ExtStatus[] }> {
-    return this.serial(async () => ({ state: structuredClone(this.state), seq: this.seq, sources: this.sources(), stopped: this.statuses().filter(s => s.status !== 'running') }));
+    return this.serial(async () => ({ state: structuredClone(this.state), seq: this.seq, sources: this.sources(), stopped: this.statuses().filter(s => s.status === 'stopped') }));
   }
 
   /** What happened after seq: the log entries a rollback to seq would undo. */
@@ -141,10 +145,16 @@ export class Table {
     if (!validName(name) || typeof version !== 'string') return { fail: [String(name), String(version), 'manifest needs a valid name and version'] };
     const hash = createHash('sha256').update(source.rules ?? '').update('\0').update(source.ui ?? '').digest('hex').slice(0, 12);
     const loaded: Loaded = { source };
-    if (source.rules !== undefined) {
+    const bad = manifestProblem(source.manifest, API);
+    if (bad) loaded.failed = bad;
+    else if (source.rules !== undefined) {
       try {
         const mod = await import('data:text/javascript;base64,' + Buffer.from(source.rules).toString('base64'));
         loaded.rules = mod.default ?? {};
+        // Written before api 1: its hooks keep their old meaning (every change, every record).
+        if (source.manifest.api === undefined && loaded.rules && typeof loaded.rules === 'object')
+          loaded.rules = { ...loaded.rules, reactTo: loaded.rules.reactTo ?? ['*'], seeWhen: loaded.rules.seeWhen ?? ['*'] };
+        loaded.failed = rulesProblem(loaded.rules!);
       } catch (e) { loaded.failed = 'yüklenemedi: ' + errText(e); }
     }
     return { name, v: `${version}+${hash}`, loaded };
@@ -157,11 +167,27 @@ export class Table {
     if (this.state.installed[r.name] !== r.v) this.commit({ seq: 0, at: Date.now(), kind: 'install', ext: r.name, v: r.v });
     this.exts.set(r.name, r.loaded);
     if (r.loaded.failed) this.onStatus?.({ name: r.name, version: r.loaded.source.manifest.version, status: 'stopped', reason: r.loaded.failed });
+    // Tell the GM about a newly missing dependency once, not on every install.
+    const now = new Map(this.statuses().filter(s => s.status === 'missing').map(s => [s.name, s]));
+    for (const [n, s] of now) if (this.lastMissing.get(n)?.reason !== s.reason) this.onStatus?.(s);
+    this.lastMissing = now;
+  }
+  private lastMissing = new Map<string, ExtStatus>();
+
+  /** The needed extensions that are not running, for each running extension that has any. */
+  private missing(): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    for (const [name, l] of this.exts) {
+      if (l.failed) continue;
+      const m = (l.source.manifest.needs ?? []).filter(n => { const d = this.exts.get(n); return !d || d.failed; });
+      if (m.length) out.set(name, m);
+    }
+    return out;
   }
 
   /** An extension that could not even be read or installed: shown to the GM as stopped. */
   fail(name: string, version: string, reason: string): void {
-    this.exts.set('!' + name, { source: { manifest: { name, version } }, failed: reason });
+    this.exts.set('!' + name, { source: { manifest: { name, version, api: API } }, failed: reason });
     this.onStatus?.({ name, version, status: 'stopped', reason });
   }
 
@@ -190,6 +216,8 @@ export class Table {
         for (const change of wave) {
           for (const [other, l] of this.exts) {
             if (other === change.ext || l.failed || typeof l.rules?.react !== 'function') continue;
+            const to = l.rules.reactTo!;
+            if (!to.includes(change.ext) && !to.includes('*')) continue;
             const rr = await this.run(other, user, 'tepkide', ctx => l.rules!.react!(ctx, structuredClone(change)));
             if (rr.ok && rr.ops.length) next.push({ ext: other, ops: rr.ops });
           }
@@ -227,11 +255,14 @@ export class Table {
     if (!canSee(user, rec.visibleTo)) return false;
     if (user.role === 'gm') return true;
     if (this.blind()) return false;
+    const d = rec.data;
     for (const [name, l] of this.exts) {
       const see = l.rules?.see;
-      if (typeof see !== 'function') continue;
+      if (l.failed || typeof see !== 'function') continue; // a stopped one with data already blinds players (blind())
+      const when = l.rules!.seeWhen!;
+      if (!when.includes('*') && !(d && typeof d === 'object' && when.every(f => Object.hasOwn(d, f)))) continue;
       try {
-        if (!see(user, { ext, coll, id, data: rec.data }, this.reader(name, false))) return false;
+        if (!see(user, { ext, coll, id, data: d }, this.ownReader(name))) return false;
       } catch (e) {
         console.error(`"${name}" see hatası:`, e);
         return false; // fail closed: a broken rule hides rather than leaks
@@ -245,7 +276,12 @@ export class Table {
    * Until it loads, players get nothing rather than everything. The GM sees why in the status.
    */
   private blind(): boolean {
-    for (const [name, l] of this.exts) if (l.failed && this.state.exts[name.replace(/^!/, '')]) return true;
+    for (const [name, l] of this.exts) {
+      if (!l.failed) continue;
+      if (this.state.exts[name.replace(/^!/, '')]) return true;
+      // Its rules may hide things from players: one that was never read, or has a see rule, blinds too.
+      if (l.source.rules !== undefined && (!l.rules || typeof l.rules.see === 'function')) return true;
+    }
     return false;
   }
 
@@ -264,10 +300,14 @@ export class Table {
   }
 
   statuses(): ExtStatus[] {
-    return [...this.exts.values()].map(l => ({
-      name: l.source.manifest.name, version: l.source.manifest.version,
-      status: l.failed ? 'stopped' : 'running', ...(l.failed ? { reason: l.failed } : {}),
-    }));
+    const missing = this.missing();
+    return [...this.exts.values()].map(l => {
+      const name = l.source.manifest.name, m = missing.get(name);
+      const base = { name, version: l.source.manifest.version };
+      if (l.failed) return { ...base, status: 'stopped' as const, reason: l.failed };
+      if (m) return { ...base, status: 'missing' as const, reason: `şunlara ihtiyacı var ama kurulu değil ya da çalışmıyor: ${m.join(', ')}` };
+      return { ...base, status: 'running' as const };
+    });
   }
 
   uis(): { name: string; v: string; slot: 'main' | 'side'; ui: string }[] {
@@ -276,6 +316,14 @@ export class Table {
   }
 
   close() { if (this.sinceSnapshot > 0) this.store.snapshot(this.state, this.seq); }
+
+  /** Uncopied readers for `see` rules, one per extension: they are asked about every record. */
+  private seeReaders = new Map<string, Reader>();
+  private ownReader(ext: string): Reader {
+    let r = this.seeReaders.get(ext);
+    if (!r) this.seeReaders.set(ext, r = this.reader(ext, false));
+    return r;
+  }
 
   /** copy: hand out copies, so an extension cannot change committed state behind the log's back. */
   private reader(ext: string, copy = true): Reader {
@@ -321,6 +369,15 @@ export class Table {
     this.queue = p.catch(() => {});
     return p;
   }
+}
+
+/** Hooks must say what they are about, so the table calls them only there (see Rules). */
+function rulesProblem(r: Rules): string | undefined {
+  if (!r || typeof r !== 'object') return 'rules must `export default` an object';
+  const list = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every(v => typeof v === 'string');
+  if (typeof r.react === 'function' && !list(r.reactTo)) return '"react" için "reactTo" gerekli: hangi eklentilerin değişikliğine tepki verdiği, ör. reactTo: [\'map\']';
+  if (typeof r.see === 'function' && !list(r.seeWhen)) return '"see" için "seeWhen" gerekli: hangi alanları taşıyan kayıtlara baktığı, ör. seeWhen: [\'x\', \'y\']';
+  return undefined;
 }
 
 function errText(e: unknown) { return e instanceof Error ? `${e.name}: ${e.message}` : String(e); }

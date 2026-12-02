@@ -16,9 +16,11 @@ async function bundle(dir: string, f: string | undefined, platform: 'node' | 'br
   return r.outputFiles[0].text;
 }
 
+/** scenarios.ts, if the folder has one, travels with the extension: the table reruns it when something it needs is replaced. */
 export async function readExtension(dir: string): Promise<ExtensionSource> {
   const manifest: Manifest = JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
-  return { manifest, rules: await bundle(dir, manifest.rules, 'node'), ui: await bundle(dir, manifest.ui, 'browser') };
+  const scenarios = existsSync(join(dir, 'scenarios.ts')) ? await bundle(dir, 'scenarios.ts', 'node') : undefined;
+  return { manifest, rules: await bundle(dir, manifest.rules, 'node'), ui: await bundle(dir, manifest.ui, 'browser'), ...(scenarios ? { scenarios } : {}) };
 }
 
 /** Every extension folder; one that cannot be read comes back as an error instead of stopping the rest. */

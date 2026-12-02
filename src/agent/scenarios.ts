@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { FakeTable, type Scenario } from './fake.ts';
-import type { ExtensionSource, Visibility } from '../core/types.ts';
+import { API, type ExtensionSource, type Visibility } from '../core/types.ts';
+import { manifestProblem } from '../core/validate.ts';
 
 export interface Change { ext: string; coll: string; id: string; before?: unknown; after?: unknown; visibleTo?: Visibility }
 /** users: the scenario's player ids → names, to say who can see a change. */
@@ -26,6 +27,31 @@ export async function loadScenarios(bundled: string): Promise<Scenario[]> {
   if (!Array.isArray(list) || !list.every(s => s && typeof s.name === 'string' && typeof s.run === 'function'))
     throw new Error('scenarios.ts must `export default` an array of { name, run(t) }');
   return list;
+}
+
+/**
+ * Installed extensions that need any of `names` and bring scenarios: when one of `names` is
+ * replaced, their scenarios show whether they still work with it.
+ */
+export function dependents(installed: ExtensionSource[], names: Set<string>): { ext: string; code: string }[] {
+  // Also what needs those, and so on: replacing map can break something that needs tokens.
+  const hit = new Set(names);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const s of installed) if (!hit.has(s.manifest.name) && (s.manifest.needs ?? []).some(n => hit.has(n))) { hit.add(s.manifest.name); grew = true; }
+  }
+  return installed.filter(s => !names.has(s.manifest.name) && hit.has(s.manifest.name) && s.scenarios).map(s => ({ ext: s.manifest.name, code: s.scenarios! }));
+}
+
+/** What a new extension (proposal, `ext test`) must get right: its manifest, and every extension it needs present. */
+export function newExtensionProblems(tested: ExtensionSource[], all: ExtensionSource[]): string[] {
+  const have = new Set(all.map(s => s.manifest.name));
+  return tested.flatMap(s => {
+    const bad = manifestProblem(s.manifest, API, true);
+    if (bad) return [`${s.manifest?.name}: ${bad}`];
+    const missing = (s.manifest.needs ?? []).filter(n => !have.has(n));
+    return missing.length ? [`${s.manifest.name}: ihtiyaç duyduğu eklenti kurulu değil: ${missing.join(', ')} (onu da yaz ve birlikte öner)`] : [];
+  });
 }
 
 /** Each scenario runs on its own fake table with all of `sources` installed. */

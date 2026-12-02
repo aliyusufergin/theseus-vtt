@@ -47,7 +47,12 @@ export class FakeTable {
     // A unique module URL per fake table: module-level variables in an extension are not shared
     // between scenarios (or with anything else that loaded the same code).
     const n = ++FakeTable.made;
+    const report = t.table.onStatus;
+    t.table.onStatus = undefined; // while installing, an extension may briefly lack one installed after it
     for (const s of sources) await t.table.install(s.rules === undefined ? s : { ...s, rules: `${s.rules}\n//# fake-${n}` });
+    t.table.onStatus = report;
+    // A missing dependency is checked for the extensions being tried (newExtensionProblems), not for every one installed.
+    for (const s of t.table.statuses()) if (s.status === 'stopped') t.problems.push(`${s.name}: ${s.reason}`);
     return t;
   }
 

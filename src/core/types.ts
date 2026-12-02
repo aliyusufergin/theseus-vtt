@@ -34,10 +34,19 @@ export type ClientOp =
 /** A client's view: ext -> coll -> id -> data. */
 export type Projection = Record<string, Record<string, Record<string, unknown>>>;
 
-/** slot: where the UI goes. 'main' is the large central area (e.g. the map), 'side' (default) the side column. */
-export interface Manifest { name: string; version: string; rules?: string; ui?: string; slot?: 'main' | 'side' }
-/** rules: an ES module (server); ui: an ES module for the browser. Both already bundled. */
-export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string }
+/** The extension API this table speaks. An extension declares the one it was written for. */
+export const API = 1;
 
-/** 'error': one command failed, the extension keeps running. 'stopped': it could not load. */
-export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped' | 'error'; reason?: string };
+/**
+ * slot: where the UI goes. 'main' is the large central area (e.g. the map), 'side' (default) the side column.
+ * api: the extension API it was written for (see API). needs: extensions it depends on, by name.
+ */
+export interface Manifest { name: string; version: string; api: number; needs?: string[]; rules?: string; ui?: string; slot?: 'main' | 'side' }
+/** rules: an ES module (server); ui: an ES module for the browser; scenarios: its checks. All already bundled. */
+export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: string; scenarios?: string }
+
+/**
+ * 'error': one command failed, the extension keeps running. 'stopped': it could not load.
+ * 'missing': it runs, but an extension it needs is not installed.
+ */
+export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped' | 'error' | 'missing'; reason?: string };

@@ -1,1 +1,1 @@
-{ "name": "tokens", "version": "0.1.0", "rules": "rules.ts", "ui": "ui.ts" }
+{ "name": "tokens", "version": "0.1.0", "api": 1, "needs": ["map"], "rules": "rules.ts", "ui": "ui.ts" }

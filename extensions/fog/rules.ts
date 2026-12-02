@@ -116,6 +116,7 @@ export default {
   },
 
   /** A new map: start over fully fogged (fog stays on if it was). New tiles: re-mask. */
+  reactTo: ['map'],
   async react(ctx: Ctx, change: { ext: string; ops: { coll: string }[] }) {
     if (change.ext !== 'map' || !change.ops.some(o => o.coll === 'tiles' || o.coll === 'scene')) return;
     const f = state(ctx), s = scene(ctx);
@@ -124,6 +125,8 @@ export default {
     else if (change.ops.some(o => o.coll === 'tiles')) await syncTiles(ctx, f);
   },
 
+  /** Only records with a place on the map can be under fog. */
+  seeWhen: ['x', 'y'],
   see(user: User, rec: SeenRecord, own: Reader): boolean {
     const f = own.get('fog', 'state') as FogState | undefined;
     if (!f?.on) return true;

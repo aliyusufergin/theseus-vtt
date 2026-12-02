@@ -12,7 +12,7 @@ import type { Table } from '../core/table.ts';
 import type { ExtensionSource } from '../core/types.ts';
 import { validName } from '../core/validate.ts';
 import { writeAtomic, type Store } from '../core/store.ts';
-import type { ScenarioResult } from '../agent/scenarios.ts';
+import { dependents, newExtensionProblems, type ScenarioResult } from '../agent/scenarios.ts';
 import { Worker } from 'node:worker_threads';
 
 export interface ProposalExt { name: string; version: string; replaces?: string }
@@ -32,6 +32,8 @@ export type Found = { ok: true; source: ExtensionSource } | { ok: false; folder:
 
 /** What the command line sends: bundled extensions and each one's bundled scenarios. */
 export interface ProposalBody { sources: ExtensionSource[]; scenarios: { ext: string; code: string }[] }
+
+const withScenarios = (s: ExtensionSource, b: ProposalBody): ExtensionSource => ({ ...s, scenarios: b.scenarios.find(x => x.ext === s.manifest.name)?.code ?? s.scenarios });
 
 export class Proposals {
   private pending = new Map<string, { p: Proposal; body: ProposalBody }>();
@@ -121,6 +123,10 @@ export class Proposals {
     const names = new Set(b.sources.map(s => s.manifest.name));
     if (names.size !== b.sources.length) return { error: 'two extensions with the same name' };
     for (const s of b.scenarios) if (!names.has(s?.ext) || typeof s.code !== 'string') return { error: 'scenarios for an extension not in the proposal' };
+    const after = new Map(this.table.sources().map(s => [s.manifest.name, s]));
+    for (const s of b.sources) after.set(s.manifest.name, s);
+    const problems = newExtensionProblems(b.sources, [...after.values()]);
+    if (problems.length) return { error: problems.join('; ') };
     const missing = [...names].filter(n => !b.scenarios.some(s => s.ext === n));
     if (missing.length) return { error: 'no scenarios for: ' + missing.join(', ') };
     const results = await this.run(b);
@@ -154,7 +160,8 @@ export class Proposals {
       mkdirSync(this.dir, { recursive: true });
       for (const s of x.body.sources) { const f = join(this.dir, s.manifest.name + '.json'); previous[s.manifest.name] = existsSync(f) ? readFileSync(f, 'utf8') : null; }
       writeAtomic(this.cpPath, JSON.stringify([...this.checkpoints, { id: x.p.id, seq, at: Date.now(), exts: x.p.exts, previous }]));
-      for (const s of x.body.sources) writeAtomic(join(this.dir, s.manifest.name + '.json'), JSON.stringify(s));
+      // Its scenarios are kept with it, so a later replacement of something it needs reruns them.
+      for (const s of x.body.sources) writeAtomic(join(this.dir, s.manifest.name + '.json'), JSON.stringify(withScenarios(s, x.body)));
     } catch (e) {
       // Put back whatever was written, so the files and the checkpoints match the table again.
       try { Proposals.restore(this.dataDir, { seq, keep: this.checkpoints.length, files: previous }); } catch {}
@@ -162,18 +169,25 @@ export class Proposals {
     }
     this.checkpoints = JSON.parse(readFileSync(this.cpPath, 'utf8'));
     this.pending.delete(id);
-    for (const s of x.body.sources) await this.table.install(s);
+    // What the others need goes in first, so the GM is not told about a dependency the next install brings.
+    const order = [...x.body.sources].sort((a, b) => Number((a.manifest.needs ?? []).includes(b.manifest.name)) - Number((b.manifest.needs ?? []).includes(a.manifest.name)));
+    for (const s of order) await this.table.install(withScenarios(s, x.body));
     this.onChange?.();
     return { ok: true };
   }
 
-  /** The scenarios, in a worker thread with what is installed now plus the proposal. */
+  /**
+   * The scenarios, in a worker thread with what is installed now plus the proposal; also those of
+   * installed extensions that need something the proposal replaces.
+   */
   private run(b: ProposalBody): Promise<ScenarioResult[] | { error: string }> {
-    const installed = new Map(this.table.sources().map(s => [s.manifest.name, s]));
+    const live = this.table.sources();
+    const installed = new Map(live.map(s => [s.manifest.name, s]));
     for (const s of b.sources) installed.set(s.manifest.name, s);
-    const ms = this.deadlineMs ?? Math.min(120_000, 15_000 + b.scenarios.length * 20_000);
+    const scenarios = [...b.scenarios, ...dependents(live, new Set(b.sources.map(s => s.manifest.name)))];
+    const ms = this.deadlineMs ?? Math.min(120_000, 15_000 + scenarios.length * 20_000);
     return new Promise(res => {
-      const w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios: b.scenarios } });
+      const w = new Worker(new URL('../agent/worker.js', import.meta.url), { workerData: { sources: [...installed.values()], scenarios } });
       const timer = setTimeout(() => { w.terminate(); res({ error: `senaryolar ${ms / 1000} saniyede bitmedi` }); }, ms);
       w.once('message', m => { clearTimeout(timer); w.terminate(); res(m.error ? { error: m.error } : m.results); });
       w.once('error', e => { clearTimeout(timer); res({ error: String(e?.message ?? e) }); });

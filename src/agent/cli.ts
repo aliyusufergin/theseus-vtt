@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readExtension, readExtensions } from '../server/extensions.ts';
-import { bundleScenarios, loadScenarios, runScenarios, type ScenarioResult } from './scenarios.ts';
+import { bundleScenarios, dependents, loadScenarios, newExtensionProblems, runScenarios, type ScenarioResult } from './scenarios.ts';
 import type { ExtensionSource } from '../core/types.ts';
 import type { Scenario } from './fake.ts';
 
@@ -45,6 +45,14 @@ for (const { ext, dir } of tested) {
   } catch (e) { console.error(`✗ ${ext}: senaryolar okunamadı: ${(e as Error).message}`); broken = true; }
 }
 
+for (const p of newExtensionProblems(folders.length ? tested.map(t => sources.get(t.ext)!) : [], [...sources.values()])) { console.error('✗ ' + p); broken = true; }
+
+// Installed extensions that need one of the tested ones: do they still hold with it?
+if (folders.length) for (const d of dependents([...sources.values()], new Set(tested.map(t => t.ext)))) {
+  try { scenarios.push({ ext: d.ext, list: await loadScenarios(d.code) }); }
+  catch (e) { console.error(`✗ ${d.ext}: senaryolar okunamadı: ${(e as Error).message}`); broken = true; }
+}
+
 const results = await runScenarios([...sources.values()], scenarios);
 if (values.json) console.log(JSON.stringify(results, null, 2));
 else print(results);
@@ -74,7 +82,7 @@ process.exit(bad.length ? 1 : 0);
 function print(results: ScenarioResult[]) {
   let ext = '';
   for (const r of results) {
-    if (r.ext !== ext) console.log((ext = r.ext));
+    if (r.ext !== ext) console.log((ext = r.ext) + (tested.some(t => t.ext === r.ext) ? '' : ' (buna bağlı, kurulu eklenti)'));
     console.log(`  ${r.ok ? '✓' : '✗'} ${r.name} (${r.ms} ms)`);
     if (r.error) console.log(`      ${r.error}`);
     for (const c of r.changes) {

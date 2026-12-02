@@ -14,7 +14,7 @@ const ayse: User = { id: 'p-ayse', name: 'Ayşe', role: 'player' };
 const bora: User = { id: 'p-bora', name: 'Bora', role: 'player' };
 const dice = await readExtension('extensions/dice');
 /** rules: an ES module source, as the loader would produce after bundling. */
-const ext = (name: string, rules: string): ExtensionSource => ({ manifest: { name, version: '1.0.0' }, rules });
+const ext = (name: string, rules: string): ExtensionSource => ({ manifest: { name, version: '1.0.0', api: 1 }, rules });
 const dir = () => mkdtempSync(join(tmpdir(), 'theseus-'));
 
 async function table(d = dir(), opts = {}) {
@@ -174,7 +174,7 @@ test('an extension that throws while loading is shown as stopped; others keep wo
 test('dice can be replaced by another extension with the same name, live, keeping its data', async () => {
   const t = await table();
   await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
-  await t.install({ manifest: { name: 'dice', version: '9.0.0' }, rules:
+  await t.install({ manifest: { name: 'dice', version: '9.0.0', api: 1 }, rules:
     `export default { commands: { roll(ctx) { ctx.put('rolls', ctx.newId(), { total: 42, n: ctx.list('rolls').length, at: ctx.now() }); } } }` });
   await t.command(bora, 'dice', 'roll', {});
   const rs = rolls(t, gm).sort((a, b) => a.at - b.at);
@@ -187,7 +187,7 @@ test('dice can be replaced by another extension with the same name, live, keepin
 test('extension folders: paths outside the folder and broken manifests are refused, others still load', async () => {
   const root = dir();
   const mk = (name: string, files: Record<string, string>) => { mkdirSync(join(root, name)); for (const [f, c] of Object.entries(files)) writeFileSync(join(root, name, f), c); };
-  mk('dice', { 'manifest.json': JSON.stringify({ name: 'dice', version: '1', rules: 'rules.js' }), 'rules.js': "export default { commands: { roll(ctx) { ctx.put('rolls', 'x', 1); } } }" });
+  mk('dice', { 'manifest.json': JSON.stringify({ name: 'dice', version: '1', api: 1, rules: 'rules.js' }), 'rules.js': "export default { commands: { roll(ctx) { ctx.put('rolls', 'x', 1); } } }" });
   mk('escape', { 'manifest.json': JSON.stringify({ name: 'escape', version: '1', ui: '../dice/manifest.json' }) });
   mk('badjson', { 'manifest.json': '{' });
   mk('badname', { 'manifest.json': JSON.stringify({ name: 'bad name', version: '1' }) });
@@ -239,7 +239,7 @@ test('fog: a player gets only fully revealed map pieces and tokens; owners keep 
 
 test('reactions: an extension can respond to another one\'s change; clients hear about both together', async () => {
   const t = await table();
-  await t.install(ext('echo', `export default { react(ctx, ch) { if (ch.ext === 'dice') ctx.put('seen', 'last', ch.ops.length); } }`));
+  await t.install(ext('echo', `export default { reactTo: ['dice'], react(ctx, ch) { if (ch.ext === 'dice') ctx.put('seen', 'last', ch.ops.length); } }`));
   const commits: string[] = [];
   t.onCommit = c => commits.push(c.ext);
   await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
@@ -266,7 +266,7 @@ test('fog turned on before any map: the first map arrives fully fogged', async (
 test('a visibility extension that fails to load leaves players seeing nothing, not everything', async () => {
   const d = dir();
   const t = await table(d);
-  await t.install(ext('veil', `export default { commands: { on(ctx) { ctx.put('s', 'x', 1); } }, see: () => false }`));
+  await t.install(ext('veil', `export default { commands: { on(ctx) { ctx.put('s', 'x', 1); } }, seeWhen: ['*'], see: () => false }`));
   await t.command(gm, 'veil', 'on', {});
   await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
   assert.deepEqual(t.projection(bora), {});
@@ -344,7 +344,7 @@ test('fake table: every built-in example scenario holds', async () => {
 });
 
 test('fake table: a wrong result and a throwing reaction each fail their scenario, with the reason', async () => {
-  const thrower = ext('thrower', `export default { react() { throw new Error('REACT-BOOM') } }`);
+  const thrower = ext('thrower', `export default { reactTo: ['dice'], react() { throw new Error('REACT-BOOM') } }`);
   const results = await runScenarios([dice, thrower], [{ ext: 'dice', list: [
     { name: 'wrong total', async run(t) { t.dice(1, 1); await t.ok(t.player('A'), 'dice', 'roll', { expr: '2d6' }); assert.equal(t.list('dice', 'rolls')[0].data.total, 3); } },
     { name: 'reaction throws', async run(t) { await t.ok(t.player('A'), 'dice', 'roll', { expr: '1d6' }); } },
@@ -365,7 +365,7 @@ test('proposal: GM key required; scenarios rerun on the server; GM approves; sta
   const d = dir();
   let srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' });
   assert.equal(JSON.parse(readFileSync(join(d, 'server.json'), 'utf8')).port, srv.port);
-  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx, a) { if (ctx.user.role !== 'gm') return { error: 'GM only' }; ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0', api: 1 }, rules: `export default { commands: { add(ctx, a) { if (ctx.user.role !== 'gm') return { error: 'GM only' }; ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
   const scenarios = [{ ext: 'notes', code: `export default [{ name: 'GM not ekleyince → oyuncu görmüyor', async run(t) { await t.ok(t.gm, 'notes', 'add', { text: 'gizli' }); if (t.sees(t.player('A'), 'notes', 'notes', 'id-1')) throw new Error('leak'); } }]` }];
   const post = (key: string, body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + key }, body: JSON.stringify(body) });
 
@@ -414,11 +414,11 @@ test('proposal scenarios run apart from the live table: no shared module state, 
   const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client', proposalMs: 1500 });
   assert.ok(srv.table.statuses().some(s => s.status === 'stopped'), 'the GM sees the bad file');
   const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
-  const counter: ExtensionSource = { manifest: { name: 'counter', version: '1.0.0' }, rules: `let n = 0; export default { commands: { inc(ctx) { n++; ctx.put('c', 'n', { n }); } } }` };
+  const counter: ExtensionSource = { manifest: { name: 'counter', version: '1.0.0', api: 1 }, rules: `let n = 0; export default { commands: { inc(ctx) { n++; ctx.put('c', 'n', { n }); } } }` };
   await srv.table.install(counter);
   await srv.table.command(gmU, 'counter', 'inc', {});
   const post = (body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify(body) }).then(r => r.json());
-  const probe: ExtensionSource = { manifest: { name: 'probe', version: '1.0.0' }, rules: `export default {}` };
+  const probe: ExtensionSource = { manifest: { name: 'probe', version: '1.0.0', api: 1 }, rules: `export default {}` };
   const r1 = await post({ sources: [probe], scenarios: [{ ext: 'probe', code: `export default [{ name: 'inc five times', async run(t) { for (let i = 0; i < 5; i++) await t.ok(t.gm, 'counter', 'inc'); } }]` }] });
   assert.equal(r1.results[0].ok, true);
   await srv.table.command(gmU, 'counter', 'inc', {});
@@ -443,7 +443,7 @@ test('rollback: the GM sees what would be lost, then the table, its files and la
   const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
   const post = (body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify(body) }).then(r => r.json());
   const ok = (ext: string) => [{ ext, code: `export default [{ name: 'x', run() {} }]` }];
-  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }); } } }` };
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0', api: 1 }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }); } } }` };
   const dice9 = { ...dice, manifest: { ...dice.manifest, version: '9.0.0' } };
 
   const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
@@ -501,8 +501,8 @@ test('rollback: the GM sees what would be lost, then the table, its files and la
 test('rollback never serves a player from a table without its visibility rules, even while modules load', async () => {
   const { MemoryStore } = await import('../src/core/store.ts');
   const t = new Table(new MemoryStore());
-  const hider = (tag: string): ExtensionSource => ({ manifest: { name: 'hider', version: '1.0.0' },
-    rules: `await new Promise(r => setTimeout(r, 150)); export default { commands: { put(ctx) { ctx.put('secret', 'x', { v: 'SECRET' }); } }, see: (u, rec) => rec.coll !== 'secret' } // ${tag}` });
+  const hider = (tag: string): ExtensionSource => ({ manifest: { name: 'hider', version: '1.0.0', api: 1 },
+    rules: `await new Promise(r => setTimeout(r, 150)); export default { commands: { put(ctx) { ctx.put('secret', 'x', { v: 'SECRET' }); } }, seeWhen: ['*'], see: (u, rec) => rec.coll !== 'secret' } // ${tag}` });
   await t.install(hider('a'));
   const seq = await t.mark();
   await t.command(gm, 'hider', 'put', {});
@@ -522,7 +522,7 @@ test('a rollback cut short by a crash is finished when the server starts; a stal
   const opts = { port: 0, host: '127.0.0.1', dataDir: d, extDir: 'extensions', clientDir: 'dist/client' };
   let srv = await startServer(opts);
   const gmU: User = { id: 'gm', name: 'GM', role: 'gm' };
-  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0' }, rules: `export default { commands: { add(ctx) { ctx.put('notes', ctx.newId(), { t: 1 }); } } }` };
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.1.0', api: 1 }, rules: `export default { commands: { add(ctx) { ctx.put('notes', ctx.newId(), { t: 1 }); } } }` };
   const p = await (await fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [notes], scenarios: [{ ext: 'notes', code: `export default [{ name: 'x', run() {} }]` }] }) })).json();
   const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
   const inbox: any[] = [];
@@ -584,7 +584,7 @@ test('export and import: the game, hidden information, images, players and exten
   gm.on('message', m => inbox.push(JSON.parse(String(m))));
   await new Promise(r => gm.on('open', r));
   gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
-  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.3.0' }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
+  const notes: ExtensionSource = { manifest: { name: 'notes', version: '0.3.0', api: 1 }, rules: `export default { commands: { add(ctx, a) { ctx.put('notes', ctx.newId(), { text: String(a.text) }, { visibleTo: [] }); } } }` };
   const p = await (await fetch(base() + '/proposals', { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [notes], scenarios: [{ ext: 'notes', code: `export default [{ name: 'x', run() {} }]` }] }) })).json();
   gm.send(JSON.stringify({ t: 'proposal', id: p.id, action: 'approve' }));
   for (let i = 0; i < 200 && !inbox.some(m => m.t === 'proposal-result'); i++) await new Promise(r => setTimeout(r, 20));
@@ -653,5 +653,77 @@ test('export and import: the game, hidden information, images, players and exten
     assert.equal((await get('/asset/' + tile, a2.token)).status, 200, 'the player\'s masked tile is there');
     assert.deepEqual(await srv.table.command(a2.user, 'dice', 'roll', { expr: '1d6' }), { ok: true }, 'the game goes on');
     assert.equal(srv.table.seq, JSON.parse(file).seq + 1, 'the log continues where the game was');
+  } finally { await srv.close(); }
+});
+
+test('manifest: the API version is required and checked; hooks say what they are about; missing needs are shown', async () => {
+  const t = await table();
+  const statuses: ExtStatus[] = [];
+  t.onStatus = s => statuses.push(s);
+  const src = (name: string, manifest: object, rules = 'export default {}'): ExtensionSource => ({ manifest: { name, version: '1', ...manifest } as any, rules });
+  await t.install(src('future', { api: 2 }));
+  await t.install(src('loose', { api: 1 }, `export default { react() {} }`));
+  await t.install(src('peek', { api: 1 }, `export default { see() { return true; } }`));
+  assert.match(statuses.find(s => s.name === 'future')!.reason!, /API 2 için yazılmış; bu masa API 1/);
+  assert.match(statuses.find(s => s.name === 'loose')!.reason!, /"reactTo" gerekli/);
+  assert.match(statuses.find(s => s.name === 'peek')!.reason!, /"seeWhen" gerekli/);
+
+  // A reaction is called only for the extensions it names; a see rule only for records with its fields.
+  await t.install(src('onchat', { api: 1 }, `export default { reactTo: ['chat'], react(ctx) { ctx.put('n', 'x', { n: 1 }); } }`));
+  await t.install(src('placed', { api: 1 }, `let asked = 0; export default { commands: { asked(ctx) { ctx.put('a', 'n', { asked }); } }, seeWhen: ['x', 'y'], see(u, rec) { asked++; return true; } }`));
+  await t.command(ayse, 'dice', 'roll', { expr: '1d6' });
+  assert.equal(t.state.exts.onchat, undefined, 'not called for a dice change');
+  t.projection(bora);
+  await t.command(gm, 'placed', 'asked', {});
+  assert.equal((t.state.exts.placed.a.n.data as any).asked, 0, 'a roll has no x, y: the rule is never asked');
+
+  // needs: an extension whose dependency is missing still runs, and the GM is told once.
+  statuses.length = 0;
+  await t.install(src('needy', { api: 1, needs: ['ghost'] }));
+  await t.install(src('other', { api: 1 }));
+  assert.deepEqual(statuses.filter(s => s.name === 'needy').map(s => s.status), ['missing'], 'told once, not on every install');
+  assert.match(t.statuses().find(s => s.name === 'needy')!.reason!, /ghost/);
+  await t.install(src('ghost', { api: 1 }));
+  assert.equal(t.statuses().find(s => s.name === 'needy')!.status, 'running');
+  // Not an error for export: nothing is lost by moving it.
+  assert.deepEqual((await t.capture()).stopped.map(s => s.name).sort(), ['future', 'loose', 'peek']);
+  t.close();
+});
+
+test('an extension saved before api existed loads with its old meaning; a stopped visibility rule blinds players instead of leaking', async () => {
+  const t = await table();
+  // Approved or exported before api 1: no api, a react and a see without reactTo/seeWhen.
+  await t.install({ manifest: { name: 'old', version: '1' } as any, rules: `export default { react(ctx, c) { ctx.put('n', c.ext, { seen: true }); }, see: (u, rec) => !(rec.data && rec.data.label === 'GİZLİ') }` });
+  assert.equal(t.statuses().find(s => s.name === 'old')!.status, 'running');
+  await t.command(ayse, 'dice', 'roll', { expr: '1d6', label: 'GİZLİ' });
+  assert.equal((t.state.exts.old.n.dice.data as any).seen, true, 'reacts to every change, as before');
+  assert.equal(rolls(t, bora).length, 0, 'its see rule still applies to every record');
+  // A rule with no data of its own that stops loading: players get nothing, not the hidden roll.
+  const t2 = await table();
+  await t2.command(ayse, 'dice', 'roll', { expr: '1d6', label: 'GİZLİ' });
+  await t2.install(ext('veil', `export default { see: (u, rec) => !(rec.data && rec.data.label === 'GİZLİ') }`)); // api 1 without seeWhen: stopped
+  assert.equal(t2.statuses().find(s => s.name === 'veil')!.status, 'stopped');
+  assert.deepEqual(t2.projection(bora), {}, 'fail closed');
+  t.close(); t2.close();
+});
+
+test('proposal replacing an extension others need: their scenarios run too, and show what it breaks', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir(), extDir: 'extensions', clientDir: 'dist/client' });
+  try {
+    // A "map" that keeps the name but drops every command: fog and tokens both need map.
+    const hollow: ExtensionSource = { manifest: { name: 'map', version: '9.0.0', api: 1, slot: 'main' }, rules: 'export default {}' };
+    const res = await fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [hollow], scenarios: [{ ext: 'map', code: `export default [{ name: 'x', run() {} }]` }] }) });
+    const p = await res.json();
+    assert.equal(res.status, 200, JSON.stringify(p));
+    const byExt = (e: string) => p.results.filter((r: any) => r.ext === e);
+    assert.equal(byExt('map').length, 1);
+    assert.ok(byExt('fog').length > 0 && byExt('tokens').length > 0, 'the scenarios of what needs map were run');
+    assert.ok(byExt('fog').some((r: any) => !r.ok && /map/.test(r.error)), 'fog\'s scenarios show it breaks');
+    assert.equal(byExt('dice').length, 0, 'dice does not need map');
+    const noApi = await fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [{ manifest: { name: 'z', version: '1' }, rules: 'export default {}' }], scenarios: [{ ext: 'z', code: 'export default []' }] }) });
+    assert.match((await noApi.json()).error, /"api" yok/, 'a new extension must declare its api');
+    const needy = await fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify({ sources: [{ manifest: { name: 'skip', version: '1', api: 1, needs: ['initiative'] }, rules: 'export default {}' }], scenarios: [{ ext: 'skip', code: 'export default []' }] }) });
+    assert.match((await needy.json()).error, /kurulu değil: initiative/, 'what it needs must be installed or come along');
   } finally { await srv.close(); }
 });
