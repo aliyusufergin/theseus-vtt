@@ -4,7 +4,13 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+### Changed
+
+- `npm run bench` measures drag frames as the time each drag step's frame takes, with the browser's frame-rate cap off. Headless Chromium on macOS runs at 10 fps, so the old frame numbers measured the machine rather than the table there. Saved baselines from before keep a 60 fps floor (17 ms).
+
 ### Fixed
+
+- `AGENTS.md` pointed agents to the example extensions inside `extensions/`; they are in `examples/`.
 
 - Stopping `npm run test:e2e` or `npm run fuse -- check` part way (a failure, Ctrl-C or `kill`) no longer leaves a test server running or its temporary folder behind.
 

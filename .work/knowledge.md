@@ -44,10 +44,12 @@
 
 ## Ortam
 - **Mac'te kurulum** (geliştirme orada sürüyor):
-  - Node 22: `brew install node@22`.
+  - Node 22 ya da üstü (`engines: >=22`); Mac'teki Node 26 ile her şey geçiyor.
   - Proje: `git clone`, sonra `npm ci`.
   - Chromium: `npx playwright install chromium`. Mac'te ek kütüphane ya da `LD_LIBRARY_PATH` gerekmez.
-  - `npm run bench -- --save` ile o makinenin ölçüm kaydı alınıp commit'lenir; kayıt makineye bağlı.
+  - `npm run bench -- --save` ile o makinenin ölçüm kaydı alınıp commit'lenir; kayıt makineye bağlı. Makine sakinken alınmalı: arkada oyun/yayın uygulaması açıkken sunucu ölçümleri iki katına çıkıyor.
+  - Başsız Chromium Mac'te ekranın kare saatini almıyor, boş sayfada bile 10 fps (görünür pencerede de). Kare ölçümü bu yüzden kare sınırı kapalı (`--disable-frame-rate-limit`) ve sürükleme adımının karesinin süresini ölçüyor.
+  - Claude Code'un kum havuzunda yerel port açılamıyor (testler, bench, e2e) ve `~/.npm` yazılamıyor: npm için `--cache "$TMPDIR/npm-cache"`, sunucu açan komutlar kum havuzu dışında ya da `sandbox.network.allowLocalBinding: true` ile.
   - Masaüstü uygulaması kaynaktan `npm run desktop` ile açılır; `.dmg` CI'da üretiliyor.
 - **Gerçek telefon:**
   - Android: USB'de hata ayıklama açıkken Chrome'a uzaktan bağlanılır (`chrome://inspect`, Playwright `_android`).

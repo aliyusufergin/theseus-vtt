@@ -45,7 +45,7 @@ Here is what each piece is for (`rules.ts` and `ui.ts` may import from each othe
 - **`needs`:** optional, e.g. `"needs": ["map"]`: the other extensions yours depends on, by name: ones whose data you read with `ctx.ext(...)`, whose changes you react to, or whose UI api you `table.use(...)`. If one is missing the GM is told. When someone later replaces one of them, the table reruns **your** scenarios against the replacement and shows the GM whether yours still holds. So list every dependency, and keep your scenarios.
 - **`slot`:** `side` (default) is a panel in the side column; `main` is the large central area, which the map uses.
 
-Study the built-in examples in `extensions/`:
+Study the built-in extensions in `extensions/` and the two agent-written ones in `examples/` (at the top of the repository, not inside `extensions/`):
 
 - `dice`: the smallest one; has a hidden roll.
 - `chat`: whispers.

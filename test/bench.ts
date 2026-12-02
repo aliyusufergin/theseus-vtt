@@ -38,8 +38,8 @@ const METRICS: Record<string, Metric> = {
   open: { label: 'Masanın açılışı, 2 saat sonra (süreç)', unit: 'ms', floor: 150 },
   reach: { label: 'İşlemin 5 oyuncuya ulaşması (medyan)', unit: 'ms', floor: 3 },
   reachP95: { label: 'İşlemin 5 oyuncuya ulaşması (p95)', unit: 'ms', floor: 5 },
-  frameGm: { label: 'Sürükleme, dizüstü: p95 kare', unit: 'ms', floor: 6 },
-  framePhone: { label: 'Sürükleme, telefon (CPU 4×): p95 kare', unit: 'ms', floor: 8 },
+  frameGm: { label: 'Sürükleme, dizüstü: p95 kare süresi', unit: 'ms', floor: 6 },
+  framePhone: { label: 'Sürükleme, telefon (CPU 4×): p95 kare süresi', unit: 'ms', floor: 8 },
   phoneTiles: { label: 'Telefonun indirdiği karo (bütün harita)', unit: 'adet', floor: 4 }, // each is ~1 MB of memory once decoded
 };
 const RATIO = 1.3; // slower by more than 30% (and more than the floor) is a regression
@@ -212,7 +212,10 @@ async function served(serverJs: string, extDir: string) {
     let chromium, devices;
     try { ({ chromium, devices } = await import('playwright')); } catch { say('  playwright yok, tarayıcı ölçümü atlandı'); return; }
     let browser;
-    try { browser = await chromium.launch(); } catch (e) { say(`  tarayıcı açılamadı, atlandı (${String((e as Error).message).split('\n')[0]})`); return; }
+    // Frames are not tied to the display's clock: headless Chromium on macOS gets no vsync and runs
+    // at 10 fps even on an empty page, while on Linux it is capped at 60. Without the cap, a frame
+    // lasts as long as its work, so the same number means the same thing on every machine.
+    try { browser = await chromium.launch({ args: ['--disable-frame-rate-limit'] }); } catch (e) { say(`  tarayıcı açılamadı, atlandı (${String((e as Error).message).split('\n')[0]})`); return; }
     try {
       const frames = async (page: import('playwright').Page, name: string, rate: number) => {
         await page.waitForSelector('#conn[data-ok="1"]');
@@ -223,12 +226,22 @@ async function served(serverJs: string, extDir: string) {
           const [, t] = Object.entries((window as any).theseus.state.tokens.tokens).find(([, t]: any) => t.name === n) as any;
           return m.toScreen(t.x, t.y);
         }, name);
-        await page.evaluate(() => { (window as any).__frames = []; const loop = (t: number) => { (window as any).__frames.push(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); });
+        // Each rAF callback marks a frame's start; a pointer move is handled at the start of the
+        // next frame, which draws it (the map redraws in rAF). Its cost is that frame's length, or
+        // the one after if the drawing slipped there. Idle frames in between are left out.
+        await page.evaluate(() => {
+          const w = window as any; w.__frames = []; w.__moves = [];
+          const loop = () => { w.__frames.push(performance.now()); requestAnimationFrame(loop); }; requestAnimationFrame(loop);
+          addEventListener('pointermove', () => w.__moves.push(performance.now()), { capture: true });
+        });
         await page.mouse.move(from.x, from.y); await page.mouse.down();
         for (let i = 1; i <= 60; i++) await page.mouse.move(from.x + i * 3, from.y + i * 2);
         await page.mouse.up();
-        const f: number[] = await page.evaluate(() => (window as any).__frames);
-        return pct(f.slice(1).map((t, i) => t - f[i]), 0.95);
+        await page.waitForTimeout(200);
+        const { f, m }: { f: number[]; m: number[] } = await page.evaluate(() => ({ f: (window as any).__frames, m: (window as any).__moves }));
+        const cost = m.map(t => { const i = f.findIndex(s => s >= t); return i < 0 || i + 2 >= f.length ? NaN : Math.max(f[i + 1] - f[i], f[i + 2] - f[i + 1]); }).filter(c => c === c);
+        if (cost.length < 30) throw new Error(`sürüklemede yeterli kare ölçülemedi (${cost.length})`);
+        return pct(cost, 0.95);
       };
       const gmPage = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
       await gmPage.goto(base2 + '#gm=' + srv.gmKey);
