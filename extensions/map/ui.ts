@@ -36,7 +36,8 @@ export interface MapApi {
   addLayer(z: number, draw: (g: CanvasRenderingContext2D, view: View) => void): () => void;
   /** Offered pointer-downs from the highest z first; return true to own that pointer until it is released. */
   onPointer(z: number, handler: (p: PointerInfo) => boolean | void): () => void;
-  redraw(): void;
+  /** Pass your layer's z when only your layer changed (a token being dragged): what lies beneath is not redrawn. */
+  redraw(z?: number): void;
   center(): { x: number; y: number };
   /** World point to client (CSS pixel) coordinates. */
   toScreen(x: number, y: number): { x: number; y: number };
@@ -62,16 +63,39 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
   layers.push({ z: 7, draw: g => gridLayer(g) });
   const handlers: { z: number; h: (p: PointerInfo) => boolean | void }[] = [];
   let frame = 0;
-  const redraw = () => { if (!frame && !disposed) frame = requestAnimationFrame(paint); };
+  // Everything below the z that keeps changing (tokens while one is dragged) is kept as one picture
+  // and redrawn only when the view, or something beneath, changes. Phones cannot redraw every tile
+  // and the fog each frame.
+  const below = document.createElement('canvas'), bg = below.getContext('2d')!;
+  let changed = Infinity; // lowest z changed since the last frame; -Infinity: everything
+  let hint = -Infinity, belowZ = -Infinity, belowKey = ''; // `below` holds the tiles and the layers under belowZ
+  const redraw = (z?: number) => {
+    changed = Math.min(changed, typeof z === 'number' && Number.isFinite(z) ? z : -Infinity);
+    if (!frame && !disposed) frame = requestAnimationFrame(paint);
+  };
+
+  function draw(c: CanvasRenderingContext2D, from: number, to: number) {
+    const dpr = devicePixelRatio || 1;
+    c.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, -view.x * view.scale * dpr, -view.y * view.scale * dpr);
+    if (scene && from === -Infinity) tiles.draw(c);
+    for (const l of layers) if (l.z >= from && l.z < to) { c.save(); try { l.draw(c, view); } catch (e) { console.error(e); } c.restore(); }
+  }
 
   function paint() {
     frame = 0;
-    const dpr = devicePixelRatio || 1;
+    if (changed > -Infinity && changed < Infinity) hint = changed;
+    const key = `${canvas.width} ${canvas.height} ${view.x} ${view.y} ${view.scale}`;
+    if (key !== belowKey || changed < belowZ || hint !== belowZ) {
+      belowKey = key; belowZ = hint;
+      if (below.width !== canvas.width || below.height !== canvas.height) { below.width = canvas.width; below.height = canvas.height; }
+      bg.setTransform(1, 0, 0, 1, 0, 0); bg.clearRect(0, 0, below.width, below.height);
+      if (belowZ > -Infinity) draw(bg, -Infinity, belowZ);
+    }
+    changed = Infinity;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
-    g.setTransform(dpr * view.scale, 0, 0, dpr * view.scale, -view.x * view.scale * dpr, -view.y * view.scale * dpr);
-    if (scene) tiles.draw(g);
-    for (const l of layers) { g.save(); try { l.draw(g, view); } catch (e) { console.error(e); } g.restore(); }
+    if (belowZ > -Infinity) { g.drawImage(below, 0, 0); draw(g, belowZ, Infinity); }
+    else draw(g, -Infinity, Infinity);
   }
 
   // The grid sits above fog (z 5) and below tokens (z 10).

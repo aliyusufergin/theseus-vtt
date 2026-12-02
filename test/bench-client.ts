@@ -21,6 +21,11 @@ const player = srv.ids.join(srv.ids.joinKey, 'Bora') as { user: any; token: stri
 await srv.table.command(player.user, 'tokens', 'add', { name: 'Bora', x: 4000, y: 4000, size: 100 });
 await srv.table.command(gmUser, 'fog', 'enable', { on: true });
 await srv.table.command(gmUser, 'fog', 'reveal', { x: 2000, y: 2000, w: 4000, h: 4000 });
+// SESSION=1: two hours of history first (400 rolls, 400 messages), as bench-session.ts writes it.
+if (process.env.SESSION) for (let i = 0; i < 400; i++) {
+  await srv.table.command(player.user, 'dice', 'roll', { expr: '1d20+3' });
+  await srv.table.command(player.user, 'chat', 'say', { text: 'Bir mesaj, biraz uzunca olsun diye ' + i });
+}
 
 const rate = Number(process.env.CPU_THROTTLE || 1);
 const browser = await chromium.launch();

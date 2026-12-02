@@ -131,7 +131,7 @@ map.onPointer(z, p => false);
 ```
 
 - The map draws itself at z 0, fog at z 5, the grid at z 7, and tokens at z 10.
-- Call `map.redraw()` after your data changes.
+- Call `map.redraw()` after your data changes. If only your own layer changed (something being dragged), call `map.redraw(z)` with your layer's z: the map then keeps what lies beneath as one picture instead of redrawing it, which keeps phones smooth.
 - Return the cleanup functions from `mount`.
 - See `extensions/tokens/ui.ts`.
 

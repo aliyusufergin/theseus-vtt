@@ -4,6 +4,8 @@ import type { Mount, TableUi } from '../../src/core/ui-api.ts';
 import type { MapApi } from '../map/ui.ts';
 import type { Token } from './rules.ts';
 
+const Z = 10; // tokens' layer on the map
+
 const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) => {
   el.innerHTML = `
     <style>
@@ -54,7 +56,7 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
       }
       return li;
     }));
-    map?.redraw();
+    map?.redraw(Z);
   });
 
   form.onsubmit = async e => {
@@ -72,7 +74,7 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
   let offLayer = () => {}, offPointer = () => {};
   table.use<MapApi>('map').then(m => {
     map = m;
-    offLayer = m.addLayer(10, g => {
+    offLayer = m.addLayer(Z, g => {
       for (const [id, t] of Object.entries(tokens)) {
         const { x, y } = pos(id, t), r = t.size / 2;
         g.globalAlpha = t.hidden ? 0.5 : 1;
@@ -103,9 +105,9 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
       d.x = p.x - d.dx; d.y = p.y - d.dy;
       if (p.type === 'up') {
         d.pointer = -1; // keep showing the dropped position until the server's copy matches
-        table.command('move', { id, x: d.x, y: d.y }).then(r => { if (!say(r).ok) dragging.delete(id); m.redraw(); });
+        table.command('move', { id, x: d.x, y: d.y }).then(r => { if (!say(r).ok) dragging.delete(id); m.redraw(Z); });
       }
-      m.redraw();
+      m.redraw(Z);
     });
   });
   return () => { offLayer(); offPointer(); };
