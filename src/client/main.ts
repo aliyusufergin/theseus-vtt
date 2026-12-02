@@ -4,7 +4,7 @@ import type { ClientOp, Projection, User } from '../core/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const hash = new URLSearchParams(location.hash.slice(1));
-const TOKEN = 'alice-vtt:token', GMKEY = 'alice-vtt:gm';
+const TOKEN = 'theseus:token', GMKEY = 'theseus:gm';
 // The GM key leaves the address bar (screen sharing) and lives in this browser instead.
 if (hash.get('gm')) { localStorage.setItem(GMKEY, hash.get('gm')!); history.replaceState(null, '', location.pathname); }
 const gmKey = localStorage.getItem(GMKEY) && !hash.get('join') ? localStorage.getItem(GMKEY) : null, joinKey = hash.get('join');
@@ -185,7 +185,7 @@ $('export').onclick = async () => {
   try {
     const r = await fetch('/export', { headers: auth() });
     if (!r.ok) { const j = await r.json().catch(() => ({ error: 'dışa aktarılamadı (' + r.status + ')' })); return notice({ name: 'dışa aktarım', reason: j.error }); }
-    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'masa.alice.json';
+    const name = /filename="([^"]+)"/.exec(r.headers.get('content-disposition') ?? '')?.[1] ?? 'masa.theseus.json';
     const a = document.createElement('a');
     a.href = URL.createObjectURL(await r.blob()); a.download = name;
     a.click();
@@ -284,6 +284,6 @@ setInterval(() => {
 }, 5000);
 
 // For tests and debugging: the current projection.
-(window as any).alice = { get state() { return state; }, get me() { return me; }, use: (name: string) => panels.get(name)?.apiPromise };
+(window as any).theseus = { get state() { return state; }, get me() { return me; }, use: (name: string) => panels.get(name)?.apiPromise };
 
 connect();

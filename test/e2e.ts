@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { chromium, devices, type Page, type BrowserContext } from 'playwright';
 import { startServer } from '../src/server/server.ts';
 
-const dataDir = mkdtempSync(join(tmpdir(), 'alice-vtt-e2e-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'theseus-e2e-'));
 const opts = { port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' };
 let srv = await startServer(opts);
 const port = srv.port;
@@ -107,27 +107,27 @@ assert.ok(!boraFrames.join('\n').includes('FISILTI-MARKER'), 'whisper leaked to 
 step("Sohbet: açık mesaj herkese gitti; Ayşe'nin GM'e fısıltısı Bora'nın ağ trafiğine ulaşmadı");
 
 // Map and tokens.
-const tokensOf = (p: Page) => p.evaluate(() => (window as any).alice.state.tokens?.tokens ?? {}) as Promise<Record<string, any>>;
+const tokensOf = (p: Page) => p.evaluate(() => (window as any).theseus.state.tokens?.tokens ?? {}) as Promise<Record<string, any>>;
 const png = await gm.evaluate(async () => {
   const c = new OffscreenCanvas(1600, 1200), g = c.getContext('2d')!;
   g.fillStyle = '#7a9a5a'; g.fillRect(0, 0, 1600, 1200);
   return [...new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer())];
 });
 await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png) });
-await until(() => bora.evaluate(() => !!(window as any).alice.state.map?.scene?.current), 'Bora gets the scene');
-const scene = await bora.evaluate(() => (window as any).alice.state.map.scene.current);
+await until(() => bora.evaluate(() => !!(window as any).theseus.state.map?.scene?.current), 'Bora gets the scene');
+const scene = await bora.evaluate(() => (window as any).theseus.state.map.scene.current);
 assert.deepEqual([scene.width, scene.height], [1600, 1200]);
 const fetchAs = (p: Page, hash: string) => p.evaluate(async h => {
-  const cred = localStorage.getItem('alice-vtt:gm') ?? localStorage.getItem('alice-vtt:token');
+  const cred = localStorage.getItem('theseus:gm') ?? localStorage.getItem('theseus:token');
   return (await fetch('/asset/' + h, { headers: { authorization: 'Bearer ' + cred } })).status;
 }, hash);
-const tile = await bora.evaluate(() => Object.values((window as any).alice.state.map.tiles)[0] as any);
+const tile = await bora.evaluate(() => Object.values((window as any).theseus.state.map.tiles)[0] as any);
 assert.equal(await fetchAs(bora, tile.asset), 200);
 assert.equal(scene.asset, undefined, 'the scene must not name the full image');
 // An image no record visible to Bora mentions: the GM can fetch it, Bora cannot.
 const secretImg = await gm.evaluate(async () => {
   const c = new OffscreenCanvas(10, 10); c.getContext('2d')!.fillRect(0, 0, 5, 5);
-  const r = await fetch('/asset', { method: 'POST', headers: { authorization: 'Bearer ' + localStorage.getItem('alice-vtt:gm') }, body: await c.convertToBlob({ type: 'image/png' }) });
+  const r = await fetch('/asset', { method: 'POST', headers: { authorization: 'Bearer ' + localStorage.getItem('theseus:gm') }, body: await c.convertToBlob({ type: 'image/png' }) });
   return (await r.json()).hash as string;
 });
 assert.equal(await fetchAs(gm, secretImg), 200);
@@ -151,7 +151,7 @@ step("GM gizli bir token ekledi; Bora'nın ağ trafiğine hiç ulaşmadı");
 
 const idOf = async (p: Page, name: string) => Object.entries(await tokensOf(p)).find(([, t]) => t.name === name)![0];
 const screenOf = (p: Page, id: string) => p.evaluate(async id => {
-  const m = await (window as any).alice.use('map'); const t = (window as any).alice.state.tokens.tokens[id];
+  const m = await (window as any).theseus.use('map'); const t = (window as any).theseus.state.tokens.tokens[id];
   return m.toScreen(t.x, t.y);
 }, id);
 async function touchDrag(p: Page, from: { x: number; y: number }, dx: number, dy: number) {
@@ -188,23 +188,23 @@ const boraImages: Buffer[] = [];
 bora.on('response', async r => { if (r.url().includes('/asset/') && r.ok()) boraImages.push(await r.body()); });
 // Fog goes on over the current map, then the GM loads the next map: it must arrive fully fogged.
 await gm.locator('[data-ext="fog"] input[name=on]').check();
-await until(() => gm.evaluate(() => !!(window as any).alice.state.fog?.fog?.state?.on), 'fog on');
+await until(() => gm.evaluate(() => !!(window as any).theseus.state.fog?.fog?.state?.on), 'fog on');
 await gm.locator('[data-ext="fog"] button[name=allShow]').click();
-await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length > 0), 'old map revealed');
+await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length > 0), 'old map revealed');
 await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'red.png', mimeType: 'image/png', buffer: Buffer.from(red) });
-await until(() => gm.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 12 && (window as any).alice.state.fog.fog.state.rev === (window as any).alice.state.map.scene.current.rev), 'new map tiled, fog caught up');
+await until(() => gm.evaluate(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length === 12 && (window as any).theseus.state.fog.fog.state.rev === (window as any).theseus.state.map.scene.current.rev), 'new map tiled, fog caught up');
 await until(async () => Object.keys(await tokensOf(bora)).length === 1, 'tokens in fog vanish for Bora');
 assert.deepEqual(Object.values(await tokensOf(bora)).map(t => t.name), ['Bora'], 'Bora keeps only their own token');
-assert.equal(await bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length), 0, 'no map tile while all is fogged');
+assert.equal(await bora.evaluate(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length), 0, 'no map tile while all is fogged');
 // GM reveals the top-left 300×300 by dragging with the "alan aç" tool.
 await gm.locator('[data-ext="fog"] button[value=show]').click();
-const tl = await gm.evaluate(async () => (await (window as any).alice.use('map')).toScreen(5, 5));
-const br = await gm.evaluate(async () => (await (window as any).alice.use('map')).toScreen(295, 295));
+const tl = await gm.evaluate(async () => (await (window as any).theseus.use('map')).toScreen(5, 5));
+const br = await gm.evaluate(async () => (await (window as any).theseus.use('map')).toScreen(295, 295));
 await gm.mouse.move(tl.x, tl.y); await gm.mouse.down(); await gm.mouse.move(br.x, br.y, { steps: 4 }); await gm.mouse.up();
 await gm.locator('[data-ext="fog"] button[value=""]').click();
-await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.fog?.fogtiles ?? {}).length === 1), 'Bora gets the masked tile');
+await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.fog?.fogtiles ?? {}).length === 1), 'Bora gets the masked tile');
 await new Promise(r => setTimeout(r, 800));
-const source = await gm.evaluate(() => (window as any).alice.state.map.source.current.asset);
+const source = await gm.evaluate(() => (window as any).theseus.state.map.source.current.asset);
 assert.notEqual(await fetchAs(bora, source), 200, 'Bora fetched the full map');
 assert.ok(!boraFrames.join('\n').includes(source), "the full map's hash reached Bora");
 const sharp = (await import('sharp')).default;
@@ -219,7 +219,7 @@ step(`Sis: GM alan açtı; Bora'ya inen ${checked} görselin hiçbir pikseli sis
 
 await gm.locator('[data-ext="fog"] button[name=allShow]').click();
 await until(async () => Object.keys(await tokensOf(bora)).length === 2, 'tokens come back when revealed');
-await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 12), 'all tiles after reveal all');
+await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length === 12), 'all tiles after reveal all');
 step('GM hepsini açtı: tokenlar ve haritanın tamamı Bora\'ya geldi');
 
 // A throwing extension, proposed and installed while everyone is connected; then rolled back in one click.
@@ -238,14 +238,14 @@ await until(async () => (await text(gm)).includes('AFTER-BAD'), 'dice still work
 step('Hata fırlatan eklenti öneriyle canlı masaya kuruldu: oturum sürdü, GM uyarıldı, zar çalışıyor');
 
 await until(async () => (await text(bora)).includes('AFTER-BAD'), 'Bora has the roll too');
-const rollsBefore = await bora.evaluate(() => Object.keys((window as any).alice.state.dice?.rolls ?? {}).length);
+const rollsBefore = await bora.evaluate(() => Object.keys((window as any).theseus.state.dice?.rolls ?? {}).length);
 let asked = '';
 gm.once('dialog', d => { asked = d.message(); d.accept(); });
 await gm.locator('#installs button', { hasText: 'Geri al' }).click();
 await until(() => bora.locator('[data-ext="bad"]').count().then(n => n === 0), 'bad extension gone for Bora');
 assert.match(asked, /bad/); assert.match(asked, /dice: 1/, 'the GM was told the roll would be lost');
 await until(async () => !(await text(bora)).includes('AFTER-BAD'), 'the roll after the install is undone');
-assert.equal(await bora.evaluate(() => Object.keys((window as any).alice.state.dice?.rolls ?? {}).length), rollsBefore - 1);
+assert.equal(await bora.evaluate(() => Object.keys((window as any).theseus.state.dice?.rolls ?? {}).length), rollsBefore - 1);
 assert.equal(await gm.locator('#installs').innerText(), '');
 await roll(bora, '1d4', { label: 'AFTER-ROLLBACK', tap: true });
 await until(async () => (await text(gm)).includes('AFTER-ROLLBACK'), 'the table goes on');
@@ -266,7 +266,7 @@ await until(() => bora.locator('[data-ext="initiative"]').count().then(n => n ==
 await until(() => gm.locator('.proposal').count().then(n => n === 0), 'proposal gone after approval');
 const gmUser = { id: 'gm', name: 'GM', role: 'gm' as const };
 assert.deepEqual(await srv.table.command(gmUser, 'initiative', 'add', { name: 'Goblin', init: 12, monster: true, hp: 4321 }), { ok: true });
-await until(() => bora.evaluate(() => Object.keys((window as any).alice.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
+await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.initiative?.entries ?? {}).length === 1), 'Bora sees the entry');
 assert.ok(!boraFrames.some(f => f.includes('4321')), 'monster hp never reaches Bora');
 // A second proposal, rejected: nothing changes.
 await propose('examples/initiative');
@@ -277,7 +277,7 @@ await until(() => gm.locator('.proposal').count().then(n => n === 0), 'rejected 
 step('Ajan komut satırından eklenti önerdi; GM tarayıcıda senaryoları gördü ve kurdu, Bora\'nın telefonuna geldi, canavar canı ona ulaşmadı; ikinci öneri reddedildi');
 
 // A new tunnel address is a new browser origin: same name, same identity (only when not online).
-const boraId0 = await bora.evaluate(() => (window as any).alice.me.id);
+const boraId0 = await bora.evaluate(() => (window as any).theseus.me.id);
 const fresh = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
 await fresh.goto(base + joinHash);
 await fresh.fill('#name', 'bora'); await fresh.click('#join button');
@@ -288,7 +288,7 @@ await new Promise(r => setTimeout(r, 300));
 await fresh.reload();
 await fresh.fill('#name', 'bora'); await fresh.click('#join button');
 await fresh.waitForSelector('#conn[data-ok="1"]');
-assert.equal(await fresh.evaluate(() => (window as any).alice.me.id), boraId0);
+assert.equal(await fresh.evaluate(() => (window as any).theseus.me.id), boraId0);
 assert.ok(Object.values(await tokensOf(fresh)).some(t => t.name === 'Bora' && t.owner === boraId0), 'their token is still theirs');
 step('Boş bir tarayıcıdan aynı adla katılan Bora eski kimliğine ve tokenına döndü (o ad masadayken reddedildi)');
 
@@ -296,13 +296,13 @@ step('Boş bir tarayıcıdan aynı adla katılan Bora eski kimliğine ve tokenı
 assert.equal(await fresh.locator('#export').isVisible(), false, 'players have no export button');
 const download = gm.waitForEvent('download');
 await gm.locator('#export').click();
-const file = join(mkdtempSync(join(tmpdir(), 'alice-vtt-export-')), (await download).suggestedFilename());
+const file = join(mkdtempSync(join(tmpdir(), 'theseus-export-')), (await download).suggestedFilename());
 await (await download).saveAs(file);
-assert.match(file, /masa-\d{12}\.alice\.json$/);
-const otherData = join(mkdtempSync(join(tmpdir(), 'alice-vtt-other-')), 'oyun'), otherExt = mkdtempSync(join(tmpdir(), 'alice-vtt-noext-'));
+assert.match(file, /masa-\d{12}\.theseus\.json$/);
+const otherData = join(mkdtempSync(join(tmpdir(), 'theseus-other-')), 'oyun'), otherExt = mkdtempSync(join(tmpdir(), 'theseus-noext-'));
 const imported = await new Promise<string>((res, rej) => execFile('node', ['dist/server/import.js', file, '--data', otherData, '--extensions', otherExt], (e, out) => e ? rej(e) : res(out)));
 assert.match(imported, /açıldı/);
-const gmView = await gm.evaluate(() => (window as any).alice.state), boraView = await fresh.evaluate(() => (window as any).alice.state);
+const gmView = await gm.evaluate(() => (window as any).theseus.state), boraView = await fresh.evaluate(() => (window as any).theseus.state);
 const srv2 = await startServer({ ...opts, dataDir: otherData, extDir: otherExt });
 const base2 = `http://127.0.0.1:${srv2.port}/`;
 const gm2 = await (await browser.newContext()).newPage();
@@ -316,9 +316,9 @@ bora2.on('websocket', w => w.on('framereceived', f => bora2Frames.push(String(f.
 await bora2.goto(base2 + '#join=' + srv2.ids.joinKey);
 await bora2.fill('#name', 'Bora'); await bora2.click('#join button');
 await bora2.waitForSelector('[data-ext="initiative"]');
-assert.equal(await bora2.evaluate(() => (window as any).alice.me.id), boraId0, 'Bora is the same player there');
-assert.deepEqual(await gm2.evaluate(() => (window as any).alice.state), gmView, 'the GM sees the same table');
-assert.deepEqual(await bora2.evaluate(() => (window as any).alice.state), boraView, 'Bora sees exactly what he saw');
+assert.equal(await bora2.evaluate(() => (window as any).theseus.me.id), boraId0, 'Bora is the same player there');
+assert.deepEqual(await gm2.evaluate(() => (window as any).theseus.state), gmView, 'the GM sees the same table');
+assert.deepEqual(await bora2.evaluate(() => (window as any).theseus.state), boraView, 'Bora sees exactly what he saw');
 assert.ok(!bora2Frames.some(f => f.includes('4321')), 'monster hp still never reaches Bora');
 await until(() => gm2.locator('[data-ext="map"] canvas').count().then(n => n > 0), 'map drawn');
 await srv2.close();

@@ -128,7 +128,7 @@ export async function startServer(o: ServerOptions) {
       if (userOf(req)?.role !== 'gm') { res.writeHead(403).end(); return; }
       exportTable(table, assets, ids).then(r => {
         if ('error' in r) { res.writeHead(409, { ...HEADERS, 'content-type': 'application/json' }).end(JSON.stringify(r)); return; }
-        const name = `masa-${new Date(r.at).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.alice.json`;
+        const name = `masa-${new Date(r.at).toISOString().slice(0, 16).replace(/[-:T]/g, '')}.theseus.json`;
         res.writeHead(200, { ...HEADERS, 'content-type': 'application/json', 'content-disposition': `attachment; filename="${name}"` }).end(JSON.stringify(r));
       }, e => { res.writeHead(500, HEADERS).end(String(e?.message ?? e)); });
       return;

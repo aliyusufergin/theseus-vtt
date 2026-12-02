@@ -1,4 +1,4 @@
-# Writing an alice-vtt extension
+# Writing a Theseus extension
 
 You are adding a feature to a virtual tabletop for a game master (GM) who usually cannot read code. Everything on the table, including the built-in map, tokens, dice, chat and fog, is an extension. Your extension has the same powers as those, no more and no less.
 

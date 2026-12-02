@@ -7,7 +7,7 @@ import { chromium, devices } from 'playwright';
 import { startServer } from '../src/server/server.ts';
 
 const out = process.argv[2] ?? '.';
-const dataDir = mkdtempSync(join(tmpdir(), 'alice-vtt-look-'));
+const dataDir = mkdtempSync(join(tmpdir(), 'theseus-look-'));
 const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir, extDir: 'extensions', clientDir: 'dist/client' });
 await new Promise<void>((res, rej) => execFile('node', ['dist/agent/cli.js', 'propose', 'examples/initiative', '--data', dataDir], e => e ? rej(e) : res()));
 const browser = await chromium.launch();

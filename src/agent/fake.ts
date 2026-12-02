@@ -26,7 +26,7 @@ export class FakeTable {
   private seed = 1;
   private clock = Date.UTC(2026, 0, 1);
   private ids = 0;
-  private dir = mkdtempSync(join(tmpdir(), 'alice-fake-'));
+  private dir = mkdtempSync(join(tmpdir(), 'theseus-fake-'));
   private assets = new Assets(this.dir);
   readonly table: Table;
   private static made = 0;

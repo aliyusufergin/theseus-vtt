@@ -30,8 +30,8 @@ async function measure(page: Page, label: string, tokenName: string) {
   await page.waitForTimeout(4000); // tiles load
   if (rate > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate });
   const from = await page.evaluate(async name => {
-    const m = await (window as any).alice.use('map');
-    const [, t] = Object.entries((window as any).alice.state.tokens.tokens).find(([, t]: any) => t.name === name) as any;
+    const m = await (window as any).theseus.use('map');
+    const [, t] = Object.entries((window as any).theseus.state.tokens.tokens).find(([, t]: any) => t.name === name) as any;
     return m.toScreen(t.x, t.y);
   }, tokenName);
   await page.evaluate(() => { (window as any).__frames = []; const loop = (t: number) => { (window as any).__frames.push(t); requestAnimationFrame(loop); }; requestAnimationFrame(loop); });
@@ -48,7 +48,7 @@ const gm = await (await browser.newContext({ viewport: { width: 1280, height: 80
 await gm.goto(base + '#gm=' + srv.ids.gmKey);
 await measure(gm, 'GM laptop view, whole 8000 px map', 'T0');
 const phoneCtx = await browser.newContext({ ...devices['Pixel 7'], hasTouch: false });
-await phoneCtx.addInitScript(t => localStorage.setItem('alice-vtt:token', t), player.token);
+await phoneCtx.addInitScript(t => localStorage.setItem('theseus:token', t), player.token);
 const phone = await phoneCtx.newPage();
 await phone.goto(base + '#join=' + srv.ids.joinKey);
 await measure(phone, 'Player phone view, fog on', 'Bora');

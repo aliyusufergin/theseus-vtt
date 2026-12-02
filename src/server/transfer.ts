@@ -15,7 +15,7 @@ import { key, type Identity } from './identity.ts';
 import { readExtensions } from './extensions.ts';
 
 export interface ExportFile {
-  format: 'alice-vtt'; version: 1; at: number;
+  format: 'theseus'; version: 1; at: number;
   seq: number; state: TableState;
   extensions: ExtensionSource[];
   players: { id: string; name: string }[];
@@ -36,7 +36,7 @@ export async function exportTable(table: Table, assets: Assets, ids: Identity): 
     if (a) out[h] = a.buf.toString('base64');
   }
   return {
-    format: 'alice-vtt', version: 1, at: Date.now(), seq, state, extensions: sources,
+    format: 'theseus', version: 1, at: Date.now(), seq, state, extensions: sources,
     players: ids.users().filter(u => u.role === 'player').map(({ id, name }) => ({ id, name })),
     assets: out,
   };
@@ -45,8 +45,8 @@ export async function exportTable(table: Table, assets: Assets, ids: Identity): 
 const isObj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
 
 function check(f: any): ExportFile {
-  const bad = (what: string): never => { throw new Error('Dosya bir alice-vtt dışa aktarımı değil ya da bozuk: ' + what); };
-  if (!isObj(f) || f.format !== 'alice-vtt') bad('biçim');
+  const bad = (what: string): never => { throw new Error('Dosya bir Theseus dışa aktarımı değil ya da bozuk: ' + what); };
+  if (!isObj(f) || f.format !== 'theseus') bad('biçim');
   if (f.version !== 1) bad(`sürüm ${f.version} bilinmiyor`);
   if (!Number.isInteger(f.seq) || f.seq < 0) bad('seq');
   if (!isObj(f.state) || !isObj(f.state.exts) || !isObj(f.state.installed)) bad('durum');

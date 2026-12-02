@@ -22,14 +22,14 @@ const png = await gm.evaluate(async () => {
   return [...new Uint8Array(await b.arrayBuffer())];
 });
 await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'map.png', mimeType: 'image/png', buffer: Buffer.from(png) });
-await gm.waitForFunction(() => (window as any).alice.state.map?.scene?.current);
+await gm.waitForFunction(() => (window as any).theseus.state.map?.scene?.current);
 await gm.fill('[data-ext="map"] input[name=grid]', '100'); await gm.press('[data-ext="map"] input[name=grid]', 'Enter');
 for (const [name, hidden] of [['Ork', true], ['Kurt', false]] as const) {
   await gm.fill('[data-ext="tokens"] input[name=name]', name);
   await gm.locator('[data-ext="tokens"] input[name=hidden]').setChecked(hidden);
   await gm.click('[data-ext="tokens"] button:has-text("Ekle")');
 }
-await gm.waitForFunction(() => Object.keys((window as any).alice.state.tokens?.tokens ?? {}).length === 2);
+await gm.waitForFunction(() => Object.keys((window as any).theseus.state.tokens?.tokens ?? {}).length === 2);
 const phone = await (await browser.newContext({ ...devices['Pixel 7'] })).newPage();
 phone.on('pageerror', e => console.error('pageerror phone', e));
 await phone.goto(base + '#join=' + srv.ids.joinKey);
@@ -39,9 +39,9 @@ await phone.fill('[data-ext="tokens"] input[name=name]', 'Bora'); await phone.cl
 await phone.waitForTimeout(500);
 // Fog: on, then reveal a rectangle around the middle of the map.
 await gm.locator('[data-ext="fog"] input[name=on]').check();
-await gm.waitForFunction(() => (window as any).alice.state.fog?.fog?.state?.on);
+await gm.waitForFunction(() => (window as any).theseus.state.fog?.fog?.state?.on);
 const r = await gm.evaluate(() => new Promise(res => setTimeout(async () => {
-  const m = await (window as any).alice.use('map');
+  const m = await (window as any).theseus.use('map');
   res(m);
 }, 0)).then(() => 1));
 await gm.locator('[data-ext="fog"] button[value=show]').click();
@@ -51,7 +51,7 @@ await gm.mouse.down(); await gm.mouse.move(box.x + box.width * 0.62, box.y + box
 await phone.waitForTimeout(1500); await gm.waitForTimeout(300);
 await gm.screenshot({ path: join(out, 'gm.png') });
 await phone.screenshot({ path: join(out, 'phone.png') });
-console.log('fogtiles on phone:', JSON.stringify(Object.entries(await phone.evaluate(() => (window as any).alice.state.fog?.fogtiles ?? {})).map(([id, t]: any) => [id, t.left, t.top, t.w, t.h])));
-console.log('fog:', JSON.stringify(await gm.evaluate(() => { const f = (window as any).alice.state.fog?.fog?.state; return f && { cell: f.cell, cols: f.cols, rows: f.rows }; })));
-console.log('phone sees tokens:', Object.values((await phone.evaluate(() => (window as any).alice.state.tokens?.tokens)) ?? {}).map((t: any) => t.name));
+console.log('fogtiles on phone:', JSON.stringify(Object.entries(await phone.evaluate(() => (window as any).theseus.state.fog?.fogtiles ?? {})).map(([id, t]: any) => [id, t.left, t.top, t.w, t.h])));
+console.log('fog:', JSON.stringify(await gm.evaluate(() => { const f = (window as any).theseus.state.fog?.fog?.state; return f && { cell: f.cell, cols: f.cols, rows: f.rows }; })));
+console.log('phone sees tokens:', Object.values((await phone.evaluate(() => (window as any).theseus.state.tokens?.tokens)) ?? {}).map((t: any) => t.name));
 await browser.close(); await srv.close();

@@ -15,7 +15,7 @@ const bora: User = { id: 'p-bora', name: 'Bora', role: 'player' };
 const dice = await readExtension('extensions/dice');
 /** rules: an ES module source, as the loader would produce after bundling. */
 const ext = (name: string, rules: string): ExtensionSource => ({ manifest: { name, version: '1.0.0' }, rules });
-const dir = () => mkdtempSync(join(tmpdir(), 'alice-vtt-'));
+const dir = () => mkdtempSync(join(tmpdir(), 'theseus-'));
 
 async function table(d = dir(), opts = {}) {
   const t = new Table(new Store(d), opts);
@@ -595,7 +595,7 @@ test('export and import: the game, hidden information, images, players and exten
   assert.equal((await get('/export', a.token)).status, 403, 'players cannot export: the file holds hidden information');
   const res = await get('/export', srv.ids.gmKey);
   assert.equal(res.status, 200);
-  assert.match(res.headers.get('content-disposition')!, /attachment; filename="masa-\d{12}\.alice\.json"/);
+  assert.match(res.headers.get('content-disposition')!, /attachment; filename="masa-\d{12}\.theseus\.json"/);
   const file = await res.text();
   const before = { state: structuredClone(srv.table.state), gm: srv.table.projection(g), ayse: srv.table.projection(a.user), bora: srv.table.projection(b.user), statuses: srv.table.statuses() };
   const assetsBefore = Object.keys(JSON.parse(file).assets);

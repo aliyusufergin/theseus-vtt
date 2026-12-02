@@ -43,16 +43,16 @@ try {
   });
   const t0 = Date.now();
   await gm.setInputFiles('[data-ext="map"] input[name=map]', { name: 'm.png', mimeType: 'image/png', buffer: Buffer.from(png) });
-  await bora.waitForFunction(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 20, null, { timeout: 30000 });
+  await bora.waitForFunction(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length === 20, null, { timeout: 30000 });
   const tiles = await bora.evaluate(async () => {
-    const cred = localStorage.getItem('alice-vtt:token');
-    const ts = Object.values((window as any).alice.state.map.tiles) as any[];
+    const cred = localStorage.getItem('theseus:token');
+    const ts = Object.values((window as any).theseus.state.map.tiles) as any[];
     return Promise.all(ts.map(t => fetch('/asset/' + t.asset, { headers: { authorization: 'Bearer ' + cred } }).then(r => r.status)));
   });
   assert.ok(tiles.every(s => s === 200));
   step(`GM ${(png.length / 1e6).toFixed(1)} MB harita yükledi; oyuncu 20 karonun hepsini tünelden aldı (${((Date.now() - t0) / 1000).toFixed(1)} sn)`);
   await gm.locator('[data-ext="fog"] input[name=on]').check();
-  await bora.waitForFunction(() => Object.keys((window as any).alice.state.map?.tiles ?? {}).length === 0, null, { timeout: 10000 });
+  await bora.waitForFunction(() => Object.keys((window as any).theseus.state.map?.tiles ?? {}).length === 0, null, { timeout: 10000 });
   step('GM sisi açtı; oyuncunun karoları kalktı');
   // Round trip: a dice roll from the phone until the GM sees it.
   const rtts: number[] = [];
