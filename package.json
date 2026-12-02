@@ -1,6 +1,6 @@
 {
   "name": "theseus-vtt",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The open-source virtual tabletop where you can replace every piece. Every feature is an extension; describe new ones to an AI agent.",
   "keywords": [
     "virtual-tabletop",

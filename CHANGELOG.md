@@ -4,6 +4,8 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
 ### Changed
 
 - `npm run bench` measures drag frames as the time each drag step's frame takes, with the browser's frame-rate cap off. Headless Chromium on macOS runs at 10 fps, so the old frame numbers measured the machine rather than the table there. Saved baselines from before keep a 60 fps floor (17 ms).
@@ -12,7 +14,6 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 - A lasting internet address through Tailscale Funnel: `npm start -- --tailscale`, or **Masa → İnternetten katılım → Kalıcı adres** in the desktop app. The address is the computer's name on the GM's tailnet and stays the same every session, so player links and installed phone apps keep working. When Funnel still has to be allowed on the tailnet, or Tailscale is logged out or missing, the GM is told what to do and given the page. The funnel runs only as long as the table; one left by a table killed outright is closed when the table opens again. Tailscale serve/funnel settings of the GM's own are left alone. When the table moves to another port, the tunnel follows it.
 - `test/tunnel-check.ts --tailscale` runs the real internet check through Tailscale Funnel and confirms the funnel is gone after the table closes.
-
 - `npm run bench -- --android` measures dragging a token by touch on a real Android phone connected over adb (USB or wireless debugging), in whatever Chromium browser it has (Chrome, Brave, Samsung Internet…).
 
 ### Fixed
@@ -22,7 +23,6 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 - With cloudflared missing, the desktop app's internet tunnel stayed "opening…" and could not be tried again.
 - `npm run bench` stopped part way (`kill`, Ctrl-C) no longer leaves its table server running or its temporary folder behind.
 - `AGENTS.md` pointed agents to the example extensions inside `extensions/`; they are in `examples/`.
-
 - Stopping `npm run test:e2e` or `npm run fuse -- check` part way (a failure, Ctrl-C or `kill`) no longer leaves a test server running or its temporary folder behind.
 
 ## [0.1.0] - 2026-12-02
@@ -57,5 +57,6 @@ First public version.
 
 - Hidden information never leaves the server: GM-only records, hidden rolls and whispers are filtered per player, and fog masks on JPEG maps cover every compression block that holds a fogged pixel, so no trace of what is under the fog survives in the revealed pixels next to it.
 
-[Unreleased]: https://github.com/aliyusufergin/theseus-vtt/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/aliyusufergin/theseus-vtt/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/aliyusufergin/theseus-vtt/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/aliyusufergin/theseus-vtt/releases/tag/v0.1.0
