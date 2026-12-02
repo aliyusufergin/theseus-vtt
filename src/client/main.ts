@@ -4,10 +4,18 @@ import type { ClientOp, Projection, User } from '../core/types.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const hash = new URLSearchParams(location.hash.slice(1));
-const TOKEN = 'theseus:token', GMKEY = 'theseus:gm';
+const TOKEN = 'theseus:token', GMKEY = 'theseus:gm', JOIN = 'theseus:join';
 // The GM key leaves the address bar (screen sharing) and lives in this browser instead.
 if (hash.get('gm')) { localStorage.setItem(GMKEY, hash.get('gm')!); history.replaceState(null, '', location.pathname); }
 const gmKey = localStorage.getItem(GMKEY) && !hash.get('join') ? localStorage.getItem(GMKEY) : null, joinKey = hash.get('join');
+
+// Installable as an app. A player's app starts at the player link (see the server's manifest), since a
+// home-screen app may not share this browser's storage. Service workers need https or localhost.
+function appLink(join: string | null) {
+  if (join) document.querySelector<HTMLLinkElement>('link[rel=manifest]')!.href = '/manifest.webmanifest?join=' + encodeURIComponent(join);
+}
+if (!gmKey) appLink(joinKey ?? localStorage.getItem(JOIN));
+if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(e => console.warn('service worker', e));
 
 let ws: WebSocket | undefined, me: User | undefined, state: Projection = {}, retries = 0, lastMsg = Date.now();
 let uiKey = '', nextCid = 1;
@@ -71,11 +79,12 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'welcome') {
     retries = 0; me = m.me; state = m.state; users = m.users ?? [];
     if (m.token) localStorage.setItem(TOKEN, m.token);
+    if (me!.role === 'player' && joinKey) { localStorage.setItem(JOIN, joinKey); appLink(joinKey); }
     $('join').hidden = true; $('error').hidden = true;
     $('me').textContent = `${me!.name} (${me!.role === 'gm' ? 'GM' : 'oyuncu'})`;
     setConn(true, 'bağlı');
     $('export').hidden = me!.role !== 'gm';
-    if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
+    if (m.links) showLinks(m.links);
     showInstalls(m.installs ?? []);
     $('notices').replaceChildren(); // what still holds comes again just below
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
@@ -100,7 +109,21 @@ function onMessage(sock: WebSocket, m: any) {
   if (m.t === 'proposals') { showInstalls(m.installs); return showProposals(m.list); }
   if (m.t === 'loss') return confirmRollback(m);
   if (m.t === 'proposal-result') { if (!m.ok) notice({ name: 'öneri', reason: m.error }); return; }
+  if (m.t === 'links') return showLinks(m.links);
   if (m.t === 'users') { users = m.users; for (const ext of panels.keys()) postState(ext); }
+}
+
+/** GM: the player link at each address players can reach (the tunnel, the local network), or this page's own. */
+function showLinks(l: { join: string; bases?: string[] }) {
+  const bases = l.bases?.length ? l.bases : [location.origin + location.pathname];
+  $('links').replaceChildren(...bases.map(b => {
+    const row = document.createElement('div'), url = b + l.join;
+    const label = /trycloudflare\.com/.test(b) ? 'internetten' : /^http:\/\/(localhost|127\.)/.test(b) ? 'bu bilgisayardan' : 'aynı ağdan';
+    const copy = document.createElement('button'); copy.textContent = 'Kopyala';
+    copy.onclick = () => navigator.clipboard.writeText(url).then(() => { copy.textContent = 'Kopyalandı'; setTimeout(() => (copy.textContent = 'Kopyala'), 1500); }, () => prompt('Oyuncu linki:', url));
+    row.append(`Oyuncu linki (${label}): `, Object.assign(document.createElement('code'), { textContent: url }), ' ', copy);
+    return row;
+  }));
 }
 
 function notice(s: { name: string; reason?: string }) {

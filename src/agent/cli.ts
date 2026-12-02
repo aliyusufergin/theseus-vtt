@@ -6,7 +6,8 @@
 //                             Extensions with a UI are also opened in a headless browser at the end of
 //                             each scenario, as the GM and as each player (--no-ui skips this).
 //   propose folder…           test, then send the extensions to the running table (this machine,
-//                             --data ./data) for the GM to approve in the browser.
+//                             --data ./data, or else the table the desktop app opened) for the GM
+//                             to approve in the browser.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -15,8 +16,9 @@ import { bundleScenarios, dependents, loadScenarios, newExtensionProblems, runSc
 import type { ExtensionSource } from '../core/types.ts';
 import type { Scenario } from './fake.ts';
 import { UiCheck } from './ui-check.ts';
+import { desktopDataDir } from '../server/places.ts';
 
-const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'no-ui': { type: 'boolean' }, extensions: { type: 'string', default: 'extensions' }, data: { type: 'string', default: 'data' } } });
+const { positionals, values } = parseArgs({ allowPositionals: true, options: { json: { type: 'boolean' }, 'no-ui': { type: 'boolean' }, extensions: { type: 'string', default: 'extensions' }, data: { type: 'string' } } });
 const [cmd, ...folders] = positionals;
 
 if (!(cmd === 'test' || (cmd === 'propose' && folders.length))) {
@@ -77,9 +79,20 @@ if (cmd === 'test') process.exit(failed ? 1 : 0);
 
 // propose
 if (failed) { console.error('\nÖneri gönderilmedi: önce bütün senaryolar tutmalı.'); process.exit(1); }
-const server = join(values.data!, 'server.json'), meta = join(values.data!, 'table.json');
-if (!existsSync(server) || !existsSync(meta)) { console.error(`\nMasa bulunamadı (${values.data}): önce \`npm start\` ile masayı aç.`); process.exit(1); }
-const { port } = JSON.parse(readFileSync(server, 'utf8')), { gmKey } = JSON.parse(readFileSync(meta, 'utf8'));
+// The table running on this machine: --data, or ./data, or the one the desktop app opened. A server.json
+// can outlive a crash, so the port must answer as this very table (its manifest echoes only its own join key)
+// before the GM key is sent there.
+const live = async (dir: string) => {
+  try {
+    const { port } = JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')), { joinKey } = JSON.parse(readFileSync(join(dir, 'table.json'), 'utf8'));
+    const r = await fetch(`http://127.0.0.1:${port}/manifest.webmanifest?join=${encodeURIComponent(joinKey)}`, { signal: AbortSignal.timeout(3000) });
+    return (await r.json()).start_url === '/#join=' + joinKey ? port as number : undefined;
+  } catch { return undefined; }
+};
+let found: { dir: string; port: number } | undefined;
+for (const dir of values.data ? [values.data] : ['data', desktopDataDir()]) { const port = await live(dir); if (port) { found = { dir, port }; break; } }
+if (!found) { console.error(`\nAçık bir masa bulunamadı (${values.data ?? 'data/ ya da bilgisayar uygulaması'}): önce masayı aç (\`npm start\` ya da bilgisayar uygulaması).`); process.exit(1); }
+const { port } = found, { gmKey } = JSON.parse(readFileSync(join(found.dir, 'table.json'), 'utf8'));
 let res: Response;
 try {
   res = await fetch(`http://127.0.0.1:${port}/proposals`, {

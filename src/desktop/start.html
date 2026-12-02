@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Theseus</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; --bg: #1b2433; --card: #243044; --gold: #f2b84b; --text: #e8ecf2; --muted: #a6b0c0; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 3rem 1.5rem; }
+  header { display: flex; align-items: center; gap: 1rem; margin-bottom: 2rem; }
+  header img { width: 56px; height: 56px; border-radius: 12px; }
+  h1 { margin: 0; font-size: 1.8rem; }
+  header p { margin: .2rem 0 0; color: var(--muted); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+  section { background: var(--card); border-radius: 12px; padding: 1.25rem; display: flex; flex-direction: column; gap: .75rem; }
+  h2 { margin: 0; font-size: 1.2rem; }
+  section p { margin: 0; color: var(--muted); line-height: 1.45; }
+  button { font: inherit; font-weight: 600; padding: .65rem 1rem; border-radius: 8px; border: 0; background: var(--gold); color: #1b2433; cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
+  input { font: inherit; padding: .6rem .7rem; border-radius: 8px; border: 1px solid #ffffff30; background: #0f1622; color: var(--text); }
+  .err { color: #ff8a80; min-height: 1.2em; margin: 0; }
+  footer { margin-top: 2rem; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+  .spacer { flex: 1; }
+</style>
+<main>
+  <header>
+    <img src="../client/icon-192.png" alt="">
+    <div><h1>Theseus</h1><p>Sanal masa</p></div>
+  </header>
+  <div class="cards">
+    <section>
+      <h2>Masayı aç</h2>
+      <p>Bu bilgisayarda bir masa başlat ve GM olarak gir. Oyuncu linkleri masanın üstünde görünür; aynı ağdakiler hemen katılabilir, internetten katılım menüden (Masa) açılır.</p>
+      <div class="spacer"></div>
+      <button id="open">Masayı aç</button>
+      <p class="err" id="open-err"></p>
+    </section>
+    <form id="join">
+      <section style="height: 100%; box-sizing: border-box">
+        <h2>Masaya katıl</h2>
+        <p>GM'in gönderdiği oyuncu linkini buraya yapıştır.</p>
+        <input id="link" placeholder="http://…/#join=…" required autocomplete="off" spellcheck="false">
+        <div class="spacer"></div>
+        <button>Katıl</button>
+        <p class="err" id="join-err"></p>
+      </section>
+    </form>
+  </div>
+  <footer id="where"></footer>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  $('open').onclick = async () => {
+    $('open').disabled = true; $('open').textContent = 'Masa açılıyor…'; $('open-err').textContent = '';
+    const r = await theseusApp.openTable();
+    if (r.error) { $('open-err').textContent = 'Masa açılamadı: ' + r.error; $('open').disabled = false; $('open').textContent = 'Masayı aç'; }
+  };
+  $('join').onsubmit = async e => {
+    e.preventDefault(); $('join-err').textContent = '';
+    const r = await theseusApp.join($('link').value);
+    if (r.error) $('join-err').textContent = r.error;
+  };
+  theseusApp.info().then(i => {
+    if (i.dataDir) $('where').textContent = 'Bu bilgisayardaki masanın verisi: ' + i.dataDir;
+    if (i.running) $('open').textContent = 'Masaya dön';
+  });
+</script>
+</html>

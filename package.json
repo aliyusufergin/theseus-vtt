@@ -20,7 +20,9 @@
   },
   "private": true,
   "type": "module",
+  "main": "dist/desktop/main.js",
   "license": "MIT",
+  "author": "Theseus contributors",
   "engines": {
     "node": ">=22"
   },
@@ -32,7 +34,10 @@
     "typecheck": "tsc --noEmit",
     "ext": "node scripts/build.mjs && node dist/agent/cli.js",
     "import": "node scripts/build.mjs && node dist/server/import.js",
-    "bench": "node scripts/build.mjs && node dist/test-e2e/bench.js"
+    "bench": "node scripts/build.mjs && node dist/test-e2e/bench.js",
+    "desktop": "node scripts/build.mjs && electron .",
+    "desktop:package": "node scripts/build.mjs && electron-builder --publish never",
+    "test:desktop": "node scripts/build.mjs && node dist/test-e2e/desktop.js"
   },
   "dependencies": {
     "esbuild": "^0.28.2",
@@ -42,7 +47,51 @@
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/ws": "^8.18.2",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
     "playwright": "^1.65.1",
     "typescript": "^7.0.2"
+  },
+  "build": {
+    "appId": "io.github.aliyusufergin.theseus",
+    "productName": "Theseus",
+    "directories": {
+      "output": "release"
+    },
+    "asar": false,
+    "files": [
+      "dist/**",
+      "!dist/test/**",
+      "!dist/test-e2e/**",
+      "extensions/**",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "deb"
+      ],
+      "category": "Game",
+      "icon": "dist/client/icon-512.png",
+      "executableName": "theseus",
+      "maintainer": "Theseus contributors"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "dist/client/icon-512.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.games",
+      "icon": "dist/client/icon-512.png",
+      "identity": "-"
+    }
   }
 }

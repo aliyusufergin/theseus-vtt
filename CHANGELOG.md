@@ -7,6 +7,9 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - `npm run bench`: one performance check for the server, the network path and the browser, compared with saved numbers.
+- Desktop app (Electron) for Windows, macOS and Linux. It opens a table on this computer with no terminal, or joins one from a pasted link. Its menu turns the internet tunnel on and off. Installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`) are built and tested on each OS by the Desktop app workflow.
+- The table can be installed as an app on phones and computers (PWA). When the table can't be reached, the installed app shows a page explaining why.
+- The GM's screen lists the player link for every address players can reach (the local network and the tunnel), each with a copy button.
 
 ### Changed
 

@@ -16,6 +16,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # the desktop app is built and tested in desktop.yml
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

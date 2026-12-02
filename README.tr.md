@@ -32,6 +32,37 @@ Sayfa yenilenir ya da bağlantı koparsa oyuncu kendiliğinden aynı kimlikle d�
 
 Aynı ağdaki (ev Wi-Fi'ı) cihazlar, terminalde yazan yerel IP'li linkle bağlanabilir.
 
+## Bilgisayar uygulaması
+
+Terminal açmadan masayı başlatmak için bilgisayar uygulamasını kullan.
+
+- **Masayı aç:** masayı bu bilgisayarda başlatır ve seni GM olarak içeri alır. Oyuncu linkleri masanın üstünde, "Kopyala" düğmeleriyle durur.
+- **İnternetten katılım:** üst menüdeki **Masa → İnternetten katılım** ile tünel açılır ve kapanır. Bunun için cloudflared kurulu olmalı. Tünel açılınca internet linki de listeye eklenir.
+- **Masaya katıl:** bilgisayardaki bir oyuncu, GM'in gönderdiği linki buraya yapıştırır.
+- **Oyunun verisi:** kullanıcı klasöründe durur. Yeri başlangıç ekranının altında yazar; **Masa → Oyun verisinin klasörünü aç** ile de açılır. Ajanın `npm run ext -- propose` komutu masayı orada kendiliğinden bulur.
+
+**Kurulum dosyaları:** Windows için `.exe`, Apple Silicon Mac için `.dmg`, Debian/Ubuntu için `.deb`.
+1. GitHub'da [Desktop app](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/desktop.yml) iş akışının son çalışmasını aç.
+2. **Artifacts** altından kendi sistemininkini indir. Dosyalar 14 gün saklanır; sürüm yayımlanınca kurulum dosyaları orada da olacak.
+
+Kurulum dosyaları henüz imzalı değil, sistem ilk açılışta uyarır:
+- **Windows:** "Ek bilgi → Yine de çalıştır" de. Masayı ilk açışta güvenlik duvarı sorarsa özel ağlara izin ver; yoksa aynı ağdaki oyuncular bağlanamaz.
+- **macOS:** ilk denemeden sonra Sistem Ayarları → Gizlilik ve Güvenlik'te "Yine de Aç"a bas.
+
+İnternetten katılım için GM'in bilgisayarında cloudflared kurulu olmalı: Cloudflare'in indirme sayfasından, Mac'te `brew install cloudflared` ile.
+
+Kaynaktan çalıştırmak için: `npm run desktop`.
+
+## Telefonda uygulama olarak
+
+Oyuncu linkini aç ve ana ekrana ekle:
+- **Android:** Chrome menüsünden "Uygulamayı yükle".
+- **iPhone:** Safari'de Paylaş → Ana Ekrana Ekle.
+
+Uygulama tam ekran açılır ve seni masaya aynı kimlikle döndürür.
+- **Android'de https gerekir:** tam uygulama olarak kurulum yalnızca https adreslerde (internet tüneli linki) olur. Yerel ağ adresinde sadece tarayıcıda açılan bir kısayol eklenir.
+- **Tünel adresi her açılışta değişir:** eski adresten kurulan uygulama, masaya ulaşamadığını söyleyen bir sayfa gösterir. GM'in gönderdiği yeni linki açıp yeniden kur.
+
 ## İnternetten oynamak
 
 1. [cloudflared](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/) kur.
@@ -96,6 +127,7 @@ Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının
 - `npm run test:e2e`: tarayıcıda uçtan uca deneme (Playwright Chromium gerekir).
 - `npm run typecheck`: tip kontrolü.
 - `npm run bench`: performans ölçümü; kayıtlı sonuçlarla karşılaştırır, belirgin yavaşlamada hata verir.
+- `npm run test:desktop`: bilgisayar uygulamasını gerçekten çalıştırıp dener (Electron).
 - `npm run ext -- test [klasör…]`: eklenti senaryolarını sahte masada koşar.
 - **Eklenti yazmak:** `AGENTS.md` (ajanlar ve insanlar için).
 - Katkı: [CONTRIBUTING.md](CONTRIBUTING.md), güvenlik bildirimi: [SECURITY.md](SECURITY.md).

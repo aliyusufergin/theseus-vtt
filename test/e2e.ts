@@ -52,7 +52,7 @@ async function roll(p: Page, expr: string, o: { label?: string; hidden?: boolean
 }
 
 const gm = await open(gmCtx, '#gm=' + srv.ids.gmKey);
-const joinHash = (await gm.locator('#links').innerText()).split('/').pop()!;
+const joinHash = (await gm.locator('#links code').first().innerText()).split('/').pop()!;
 assert.equal(joinHash, '#join=' + srv.ids.joinKey);
 const ayse = await open(ayseCtx, joinHash, 'Ayşe');
 const bora = await open(boraCtx, joinHash, 'Bora');
@@ -85,8 +85,31 @@ assert.match(await ayse.locator('#me').innerText(), /Ayşe \(oyuncu\)/);
 await until(async () => (await text(ayse)).includes('SECRET-MARKER'), 'Ayşe sees hidden roll after reload');
 step('Ayşe sayfayı yeniledi: aynı kimlikle döndü, gizli zarını hâlâ görüyor');
 
+// Installable as an app: no installability errors on the phone; a player's app starts at the player link,
+// the GM's manifest never carries the GM key.
+const cdp = await boraCtx.newCDPSession(bora);
+// What Chrome needs to offer installing: a manifest it parsed without errors, with a name, standalone display,
+// 192 and 512 px icons that load, and a service worker in control (https or localhost).
+const am = await cdp.send('Page.getAppManifest');
+assert.ok(am.url.endsWith('/manifest.webmanifest?join=' + srv.ids.joinKey) && am.errors.length === 0, 'manifest parsed: ' + JSON.stringify(am.errors));
+const mf = JSON.parse(am.data!);
+assert.ok(mf.name && mf.display === 'standalone' && ['192x192', '512x512'].every(z => mf.icons.some((i: any) => i.sizes === z)));
+for (const i of mf.icons) assert.equal((await bora.request.get(new URL(i.src, base).href)).status(), 200, i.src);
+await until(() => bora.evaluate(() => !!navigator.serviceWorker.controller), 'service worker in control', 10000);
+const manifestOf = (p: Page) => p.evaluate(async () => (await fetch(document.querySelector<HTMLLinkElement>('link[rel=manifest]')!.href)).json());
+assert.equal((await manifestOf(bora)).start_url, '/#join=' + srv.ids.joinKey);
+const gmManifest = await manifestOf(gm);
+assert.equal(gmManifest.start_url, '/');
+assert.ok(!JSON.stringify(gmManifest).includes(srv.ids.gmKey));
+step('Telefonda masa uygulama olarak kurulabilir; oyuncunun uygulaması oyuncu linkiyle açılıyor, GM anahtarı hiçbir uygulama bilgisine girmiyor');
+
 await srv.close();
 await until(async () => (await gm.locator('#conn').getAttribute('data-ok')) === '0', 'GM notices disconnect');
+const away = await boraCtx.newPage();
+await away.goto(base);
+assert.match(await away.locator('h1').innerText(), /Masaya ulaşılamıyor/);
+await away.close();
+step('Masa kapalıyken uygulamayı açan oyuncu ne olduğunu anlatan bir sayfa gördü');
 srv = await startServer({ ...opts, port });
 for (const p of [gm, ayse, bora]) await p.waitForSelector('#conn[data-ok="1"]', { timeout: 10000 });
 for (const p of [gm, ayse, bora]) assert.ok((await text(p)).includes('Bora: 3d6+2'));

@@ -78,27 +78,57 @@ export async function startServer(o: ServerOptions) {
   proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list(), installs: proposals.installs() }); };
   // A rollback replaced the whole state: every client starts over from a fresh view.
   table.onReset = () => { for (const [ws, c] of conns) welcome(ws, c.user); };
+  // Addresses players can reach this table at (set by whoever opened it: LAN, tunnel); the GM's screen lists them.
+  let playerBases: string[] = [];
+  const links = () => ({ join: '#join=' + ids.joinKey, bases: playerBases });
   const welcome = (ws: WebSocket, user: User, token?: string) => {
     const state = table.projection(user);
     conns.set(ws, { user, seen: keysOf(state) });
     send(ws, {
       t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
-      ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: { join: '#join=' + ids.joinKey }, proposals: proposals.list(), installs: proposals.installs() } : {}),
+      ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: links(), proposals: proposals.list(), installs: proposals.installs() } : {}),
     });
   };
 
   const files: Record<string, [string, string]> = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/client.js': ['client.js', 'text/javascript; charset=utf-8'],
+    '/sw.js': ['sw.js', 'text/javascript; charset=utf-8'],
+    '/offline.html': ['offline.html', 'text/html; charset=utf-8'],
+    '/icon.svg': ['icon.svg', 'image/svg+xml'],
+    '/icon-192.png': ['icon-192.png', 'image/png'],
+    '/icon-512.png': ['icon-512.png', 'image/png'],
+    '/icon-maskable.png': ['icon-maskable.png', 'image/png'],
+    '/apple-touch-icon.png': ['apple-touch-icon.png', 'image/png'],
   };
+  /**
+   * The installed app opens at start_url. A phone's home-screen app may not share the browser's storage
+   * (iOS), so a player's manifest starts at the player link: they type their name and get their identity back.
+   * Only the real join key is echoed; the GM key never goes into a manifest.
+   */
+  const manifest = (join: string | null) => JSON.stringify({
+    name: 'Theseus', short_name: 'Theseus', description: 'Sanal masa',
+    start_url: join === ids.joinKey ? '/#join=' + join : '/', scope: '/', id: '/',
+    display: 'standalone', background_color: '#1b2433', theme_color: '#1b2433',
+    icons: [
+      { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+      { src: '/icon-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+      { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' },
+    ],
+  });
   const userOf = (req: { headers: Record<string, any> }) => {
     const k = /^Bearer (.+)$/.exec(String(req.headers.authorization ?? ''))?.[1];
     return ids.byGmKey(k) ?? ids.byToken(k);
   };
 
   const http: Server = createServer((req, res) => {
-    let path: string;
-    try { path = new URL(req.url ?? '/', 'http://x').pathname; } catch { res.writeHead(400).end(); return; }
+    let path: string, url: URL;
+    try { url = new URL(req.url ?? '/', 'http://x'); path = url.pathname; } catch { res.writeHead(400).end(); return; }
+    if (path === '/manifest.webmanifest' && req.method === 'GET') {
+      res.writeHead(200, { ...HEADERS, 'content-type': 'application/manifest+json' }).end(manifest(url.searchParams.get('join')));
+      return;
+    }
     if (path === '/asset' && req.method === 'POST') {
       const user = userOf(req);
       if (user?.role !== 'gm') { res.writeHead(403).end(); return; }
@@ -156,6 +186,8 @@ export async function startServer(o: ServerOptions) {
   });
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
+  // It repeats the HTTP server's errors; a taken port is handled where the server starts listening.
+  wss.on('error', e => { if (http.listening) console.error('websocket server:', e.message); });
   wss.on('connection', ws => {
     // A misbehaving client (oversized frame, protocol error) must only lose its own connection.
     ws.on('error', () => ws.terminate());
@@ -229,12 +261,18 @@ export async function startServer(o: ServerOptions) {
     }
   }, 15000);
 
-  await new Promise<void>(r => http.listen(o.port, o.host ?? '0.0.0.0', r));
+  try {
+    await new Promise<void>((r, j) => { http.once('error', j); http.listen(o.port, o.host ?? '0.0.0.0', () => { http.off('error', j); r(); }); });
+  } catch (e) { clearInterval(beat); wss.close(); if (!o.existing) table.close(); throw e; } // e.g. the port is taken
   const port = (http.address() as any).port as number;
   // So the command line on this machine knows where the table is.
   writeAtomic(join(o.dataDir, 'server.json'), JSON.stringify({ port }));
   return {
     port, table, ids, http,
+    setPlayerBases(bases: string[]) {
+      playerBases = bases;
+      for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'links', links: links() });
+    },
     close: () => new Promise<void>(r => {
       clearInterval(beat);
       for (const ws of wss.clients) ws.terminate();

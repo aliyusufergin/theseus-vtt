@@ -24,6 +24,8 @@ The player's phone never receives the fogged rooms, the hidden orc or the GM's h
 
 - **Join with a link.** Players get a link, type a name and play; they need no account. They rejoin as themselves after a reload, a dropped connection or a server restart. Phones work with touch.
 - **Play over the internet** through a Cloudflare quick tunnel (`npm start -- --tunnel`), or on your local network.
+- **Desktop app** for Windows, macOS and Linux: the GM opens the table with one click, with no terminal; players on a computer can join from it by pasting a link.
+- **Installable on phones** as an app (a PWA), from the player link.
 - **Built-in extensions:**
   - a tiled map for large images;
   - tokens: owned by a player, or hidden by the GM;
@@ -58,6 +60,36 @@ To play over the internet, install [cloudflared](https://developers.cloudflare.c
 
 The table is saved in `data/`; stop and start the server and it continues where it left off.
 
+### Desktop app
+
+The desktop app runs the same table without a terminal.
+
+- **Masayı aç** (open a table) starts it on this computer and shows it to you as the GM. The player links appear at the top of the table, with copy buttons.
+- **Masa → İnternetten katılım** turns the internet tunnel on and off. This needs cloudflared installed.
+- **Masaya katıl** (join) opens a player link someone sent you.
+
+The game is kept in your user folder (`Theseus/table` under the app data folder), and an agent's `npm run ext -- propose` finds it there.
+
+Installers are built and tested by the [Desktop app workflow](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/desktop.yml): `.exe` for Windows, `.dmg` for Apple Silicon Macs, and `.deb` for Debian or Ubuntu. Open its latest run and download yours under **Artifacts**. Artifacts are kept for 14 days; releases will carry the installers once they are published.
+
+The installers aren't signed yet:
+- **Windows:** when Windows warns, choose *More info → Run anyway*. The first time you open a table, allow it on private networks; otherwise players on your network can't reach it.
+- **macOS:** after the first try, allow the app in *System Settings → Privacy & Security* and click *Open Anyway*.
+
+Internet play needs cloudflared on the GM's computer: install it from Cloudflare's downloads page, or with `brew install cloudflared` on a Mac.
+
+To run it from source, use `npm run desktop`.
+
+### On a phone
+
+Open the player link and add it to the home screen:
+- **Android:** use *Install app* in Chrome's menu.
+- **iPhone:** use *Share → Add to Home Screen* in Safari.
+
+The app opens full screen and returns you to the table as yourself.
+- Android installs it as an app only over https (the tunnel link). On a local network address it adds a shortcut that opens in the browser.
+- The tunnel's address changes every time it starts. An app installed from an old address shows a page explaining that the table can't be reached. Open the new link and install again.
+
 ## Adding a feature with an agent
 
 1. With the table running, start a coding agent in this folder and describe what you want. For example: *"Track initiative; skip monsters at 0 hp; players must not see monster hp."*
@@ -90,6 +122,7 @@ npm run test:e2e       # GM and two players in a real browser (needs Playwright'
 npm run typecheck
 npm run ext -- test    # every extension's scenarios on the simulated table
 npm run bench          # performance, compared with the saved numbers
+npm run test:desktop   # the desktop app, driven for real (Electron)
 ```
 
 Benchmarks and other scripts are listed in [CONTRIBUTING.md](CONTRIBUTING.md). To write an extension by hand, read [`AGENTS.md`](AGENTS.md); it serves people as well as agents.

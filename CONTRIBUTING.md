@@ -26,7 +26,8 @@ Run these before opening a pull request; CI runs them too.
 | `npm test` | core: hidden information, restarts, faulty and slow extensions, undo, export |
 | `npm run ext -- test` | every built-in extension's scenarios on the fake table, plus a look at their UI |
 | `npm run ext -- test examples/initiative` | the example extension |
-| `npm run test:e2e` | GM and two players (one on an emulated phone) in a real browser: network traffic leaks, reloads, server restart, a faulty extension installed live and rolled back |
+| `npm run test:e2e` | GM and two players (one on an emulated phone) in a real browser: network traffic leaks, reloads, server restart, a faulty extension installed live and rolled back, installability as an app |
+| `npm run test:desktop` | the desktop app: opening a table, joining from it, an agent's proposal finding its table (CI runs it against the packaged app on Windows, macOS and Linux) |
 
 **Performance:** `npm run bench` measures the server (map loading, fog, commands and a player's view over a two-hour session, restart), the network path (a command reaching five players) and the browser (frame times while dragging, on a laptop and on an emulated phone). It compares the numbers with `bench/baseline.json` and exits with an error if something got more than 30% slower. Baselines are per machine: on a different machine the comparison is shown but not judged. After a deliberate change, save new numbers with `npm run bench -- --save` and commit them. The browser part needs Playwright's Chromium; `--no-browser` skips it. Headless Chromium has no GPU and is capped at 60 fps, so the frame numbers are a lower bound and the emulated phone is only a rough approximation.
 

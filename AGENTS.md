@@ -15,7 +15,7 @@ The GM speaks Turkish (unless they write to you otherwise). Anything they will r
    - It needs Playwright's Chromium (`npx playwright install --with-deps chromium`). Only if that cannot be installed, `--no-ui` skips the look; then tell the GM the UI was not checked.
 4. **Run** `npm run typecheck` (it covers `workshop/`).
 5. **Propose it to the table:** `npm run ext -- propose workshop/<name>` (several folders go as one proposal).
-   - The table must be running on this machine (`npm start`).
+   - The table must be running on this machine: `npm start`, or the desktop app (its table is found automatically).
    - The table reruns your scenarios with the extensions it actually has installed. If your extension replaces one that others need (see `needs`), their scenarios run too, and `ext test` runs them as well.
    - The GM sees each scenario's sentence, whether it held, and what it changed, and clicks "Kur" or "Reddet". Nothing reaches the live table before that.
    - To change something after the GM rejected it, bump `version` and propose again.
