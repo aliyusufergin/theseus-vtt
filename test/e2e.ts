@@ -25,10 +25,11 @@ const BUILD = process.env.THESEUS_BUILD ? resolve(process.env.THESEUS_BUILD) : u
 interface Served { port: number; ids: { gmKey: string; joinKey: string }; close(): Promise<void>; exited?: Promise<number | null> }
 
 /** The table: this build in this process, or THESEUS_BUILD's server as its own process (seen only from outside). */
-async function serve(port: number): Promise<Served> {
+async function serve(port: number, fused = false): Promise<Served> {
   if (!BUILD) return startServer({ ...opts, port });
-  // As the table runs it after the GM chose it (host.ts): --fused, which also gives the GM the way back.
-  const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions'), '--fused', 'e2e'], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // fused: as the table runs it after the GM chose it (host.ts), which gives the GM the way back and refuses
+  // extension installs; the steps before the last run it as a plain server, so they can install and roll back.
+  const proc = spawn(process.execPath, [join(BUILD, 'dist', 'server', 'main.js'), '--port', String(port), '--data', dataDir, '--extensions', join(BUILD, 'extensions'), ...(fused ? ['--fused', 'e2e'] : [])], { stdio: ['ignore', 'ignore', 'inherit'] });
   const exited = new Promise<number | null>(r => proc.once('exit', r));
   const file = join(dataDir, 'server.json');
   await until(() => existsSync(file), 'the build started', 20000);
@@ -397,8 +398,12 @@ assert.ok(marker.ok && marker.ui!.every(l => !l.panel && l.drew && existsSync(l.
 step('Ajanın arayüz sınaması: hata fırlatan arayüz senaryoyu düşürdü; sadece haritaya çizen arayüzün çizdiği görüldü, ekran görüntüsü alındı');
 
 if (BUILD) {
-  // The GM asks for the standard build back from their screen: the build stops with the agreed code, and the
-  // standard build opens the table it left behind, exactly as it was.
+  // The table now runs on the build as the GM's choice (--fused); the GM asks for the standard build back from
+  // their screen: the build stops with the agreed code, and the standard build opens the table it left
+  // behind, exactly as it was.
+  await srv.close();
+  srv = await serve(port, true);
+  await gm.locator('.fused').waitFor({ timeout: 15000 });
   assert.match(await gm.locator('.fused').innerText(), /hızlandırılmış/);
   gm.once('dialog', d => d.accept());
   await gm.locator('.fused button', { hasText: 'Standart sürüme dön' }).click();

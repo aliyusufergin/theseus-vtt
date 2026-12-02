@@ -97,7 +97,9 @@ The app opens full screen and returns you to the table as yourself.
 3. It runs scenarios on a simulated table (`npm run ext -- test`). These are short sentences of the form "when this happens → this happens", each checked in seconds. It then opens the result in a headless browser as the GM and as a player.
 4. The agent proposes the extension (`npm run ext -- propose`). Your screen shows each scenario, whether it held, and what it changed and who can see it. You click **Kur** (install) or **Reddet** (reject).
 
-[`examples/initiative`](examples/initiative) is an extension a fresh agent wrote from that one sentence, using only the docs.
+Two extensions fresh agents wrote from one request each, using only the docs:
+- [`examples/initiative`](examples/initiative): initiative order that skips monsters at 0 hp, with monster hp kept from players. This one is a rule.
+- [`examples/spell-areas`](examples/spell-areas): spell areas drawn on the map. Players see them; the GM's hidden ones never reach them. This one is drawing and UI.
 
 ## Speeding up the table with an agent
 

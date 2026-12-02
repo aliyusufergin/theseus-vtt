@@ -13,6 +13,8 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 - Fused builds: an agent can make a faster build of the whole table (core included) following `FUSION.md`. `npm run fuse -- init | check | propose` makes the working copy, then runs every installed extension's scenarios and the end-to-end test against the build over the network, then sends it to the GM. The GM sees the measured difference (`npm run bench -- --build`) and the check result, and chooses whether to run on it. One click goes back to the standard build. The desktop menu and `npm start -- --standard` do too, and so does a crash of the fused build.
 
+- `examples/spell-areas`: a second extension written by a fresh agent from one request: circles on the map, hidden ones for the GM only.
+
 ### Changed
 
 - `npm run bench` measures the network part from outside, against a server started as its own process (`--test`). That makes the same numbers comparable for any build. New measurements: changing the map over the network, and opening the table after a session.

@@ -52,6 +52,7 @@ Study the built-in examples in `extensions/`:
 - `tokens`: ownership, a hidden token, drawing on the map.
 - `fog`: the `react` and `see` hooks, server-side image work.
 - `examples/initiative`: written by an agent from one sentence of a GM's request ("track initiative, skip monsters at 0 hp, players must not see monster hp"); a good model for scenarios.
+- `examples/spell-areas`: also written by an agent from one request ("show spell areas on the map as circles; players must not see the GM's hidden ones"); a model for drawing on the map, picking a point on it, and fog on an area.
 
 ## rules.ts
 
@@ -100,6 +101,7 @@ Hidden information must never reach a player's browser, not even in data the UI 
 
 - **`visibleTo`** decides who receives a record: `'all'`, or a list of user ids. The GM always receives everything. **Choose `visibleTo` for every record:** secret notes, monster stats and hidden rolls are `[]` (GM only) or `[ctx.user.id]`.
 - **Fog** hides from players every record with numeric `x`, `y` (and optional `w`, `h`, in map pixels) that is not fully revealed, unless `data.owner === player id`. A record that has a place on the map should carry `x`, `y`, so fog hides it automatically.
+  - Fog reads `x`, `y` as the **top-left corner** of a `w` × `h` rectangle (a point when there is no `w`, `h`). For something held by its centre, like a circle, decide what must be revealed before players get it. If that is the whole circle, store `x: cx - r, y: cy - r, w: 2r, h: 2r`. If the centre point is enough, store the centre as `x`, `y` and nothing else.
 - **Images:** a player can download an image only if a record they receive has the image's hash in a field named exactly `asset`. Records a player writes must not contain an `asset` field.
 
 ## ui.ts
@@ -119,13 +121,14 @@ The full API is the `TableUi` type in `src/core/ui-api.ts`. The basics:
 
 - `table.onState(cb)`: your extension's data, as this user may see it. It is called immediately and on every change.
 - `table.command(name, args)`: run one of your commands. It resolves to `{ ok, error? }`; show `error` to the user.
-- `table.me`, `table.users`: who is at the table.
+- `table.me`, `table.users`: who is at the table. `users` includes the GM (`id: 'gm'`), so a record's owner id can be turned into a name with `table.users.find(u => u.id === id)?.name`.
+- To offer something to other extensions' UIs (as the map does), return `{ api, cleanup }` from `mount` instead of a cleanup function; they get it with `table.use('<your name>')`.
 - Keep the UI usable on a phone: tap targets, no hover-only controls.
 
 **Drawing on the map**
 
 ```ts
-import type { MapApi } from '../map/ui.ts';
+import type { MapApi } from '../../extensions/map/ui.ts'; // from workshop/<name>/
 
 const map = await table.use<MapApi>('map');
 map.addLayer(z, (g, view) => { /* draw in map pixels */ });
@@ -179,7 +182,7 @@ The fake table `t` (full API in `src/agent/fake.ts`):
 
 **Reading state**
 
-- `t.get(ext, coll, id)`, `t.list(ext, coll)`: data as the server holds it.
+- `t.get(ext, coll, id)`: a record's data as the server holds it. `t.list(ext, coll)`: every record of a collection, as `{ id, data, visibleTo }`.
 - `t.sees(user, ext, coll, id)`, `t.view(user)`: what reaches that user's browser.
 
 **Controlling the table**

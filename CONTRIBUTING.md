@@ -25,7 +25,7 @@ Run these before opening a pull request; CI runs them too.
 | `npm run typecheck` | types, including `extensions/`, `examples/` and `workshop/` |
 | `npm test` | core: hidden information, restarts, faulty and slow extensions, undo, export |
 | `npm run ext -- test` | every built-in extension's scenarios on the fake table, plus a look at their UI |
-| `npm run ext -- test examples/initiative` | the example extension |
+| `npm run ext -- test examples/initiative examples/spell-areas` | the example extensions |
 | `npm run test:e2e` | GM and two players (one on an emulated phone) in a real browser: network traffic leaks, reloads, server restart, a faulty extension installed live and rolled back, installability as an app |
 | `npm run test:desktop` | the desktop app: opening a table, joining from it, an agent's proposal finding its table (CI runs it against the packaged app on Windows, macOS and Linux) |
 

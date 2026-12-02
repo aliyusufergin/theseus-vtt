@@ -78,7 +78,11 @@ const failed = broken || results.some(r => !r.ok);
 if (cmd === 'test') process.exit(failed ? 1 : 0);
 
 // propose
-if (failed) { console.error('\nÖneri gönderilmedi: önce bütün senaryolar tutmalı.'); process.exit(1); }
+if (failed) {
+  console.error(results.some(r => !r.ok) ? '\nÖneri gönderilmedi: önce bütün senaryolar tutmalı.'
+    : '\nÖneri gönderilmedi: senaryolar tuttu ama yukarıdaki ✗ satırındaki sorun giderilmeli (arayüz sınanamadıysa: Chromium kurulmalı; kurulamıyorsa --no-ui ve GM\'e arayüzün sınanmadığını söyle).');
+  process.exit(1);
+}
 const found = await findTable(values.data);
 if (!found) { console.error(`\nAçık bir masa bulunamadı (${values.data ?? 'data/ ya da bilgisayar uygulaması'}): önce masayı aç (\`npm start\` ya da bilgisayar uygulaması).`); process.exit(1); }
 const { port, gmKey } = found;

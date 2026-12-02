@@ -31,9 +31,15 @@ jobs:
       - name: Core tests
         run: npm test
       - name: Extension scenarios
-        run: npm run ext -- test && npm run ext -- test examples/initiative
+        run: npm run ext -- test && npm run ext -- test examples/initiative examples/spell-areas
       - name: End-to-end
         run: npm run test:e2e
+      - name: Fusion check on an unchanged working copy
+        # What an agent does first (fuse init, build), then the full check, end-to-end test included.
+        run: |
+          npm run fuse -- init "$RUNNER_TEMP/fused"
+          (cd "$RUNNER_TEMP/fused" && npm run build)
+          npm run fuse -- check "$RUNNER_TEMP/fused"
 
   # The core on Windows: file handling differs there (the desktop app runs the same server).
   windows:

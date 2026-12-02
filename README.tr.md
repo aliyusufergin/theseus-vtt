@@ -119,7 +119,9 @@ Kurulan özellikler sunucu yeniden başlayınca da kurulu kalır. GM ekranının
 - Onaylarsan herkesin ekranı o ana döner. Kaybolanlar silinmez, sunucuda `data/undone/` klasörüne yedeklenir.
 - Geri alma, ajanla (öneriyle) kurulan özellikler içindir. `extensions/` klasörüne elle konan bir eklentinin geri alma noktası yoktur.
 
-Örnek, ajan yazımı bir eklenti: `examples/initiative`.
+Ajanların tek bir istekten yazdığı örnek eklentiler:
+- `examples/initiative`: inisiyatif sırası, bir kural.
+- `examples/spell-areas`: haritada büyü alanları, çizim ve arayüz.
 
 ## Ajanla masayı hızlandırmak
 
