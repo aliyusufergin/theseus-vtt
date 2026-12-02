@@ -65,3 +65,23 @@
 - Sürümler: `v*` etiketi yüklenince `desktop.yml` üç sistemin kurulum dosyasını paketleyip sınar ve GitHub sürümüne CHANGELOG'daki o sürümün notlarıyla ekler. `v0.1.0` 2026-12-02'de kullanıcının onayıyla yayınlandı. Özel güvenlik bildirimi açık.
 - `.work/` depoda ve depo herkese açık: kayda gizli bilgi (anahtar, e-posta, yerel adres, makine yolu) yazılmaz.
 - Repo: README İngilizce tanıtım, `README.tr.md` Türkçe ayrıntılı kullanım rehberi; bir özellik değişince ikisi de güncellenir. Değişiklikler `CHANGELOG.md`'nin `Unreleased` bölümüne yazılır. Güvenlik bildirimi GitHub'ın özel bildirim yoluyla (`SECURITY.md`).
+
+## Kurulanlar (temizlik için)
+Eski Linux makinesinde bu proje için indirilenler (2026-12-02). Sistem geneline kurulan bir şey yok; Tailscale makinede zaten vardı.
+- **Proje klasöründe** (depoya girmez):
+  - `node_modules/`: ~490 MB (sharp, ws, esbuild, Playwright, Electron, electron-builder).
+  - `release/`: ~450 MB, yerelde paketlenen Linux uygulaması.
+  - `dist/`.
+- **Kullanıcı önbelleğinde:**
+  - `~/.cache/ms-playwright`: ~700 MB, Chromium ve ffmpeg.
+  - `~/.cache/electron`: ~120 MB.
+  - `~/.cache/electron-builder`: ~80 MB.
+  - `~/.npm`: npm önbelleği; başka projelerle ortak, silinirse onlar da yeniden indirir.
+- **Oturumun geçici klasöründe** (`/tmp/claude-1000/-home-dev-projects-alice-vtt/`):
+  - `chromelibs`: apt'den açılan kütüphaneler.
+  - `cf/cloudflared`: tünel denemesi.
+  - Deneme masaları, ekran görüntüleri.
+- **Diğer geçici dosyalar:** `/tmp/theseus-ui-*`, ajan arayüz denetiminin görüntüleri.
+
+Mac'te kurulanlar eklendikçe buraya yazılır.
+
