@@ -1,9 +1,11 @@
 name: Desktop app
 
 # Builds the desktop app on each OS, runs the desktop test against the packaged build, and keeps the
-# installers as downloadable artifacts for two weeks. Not a release: nothing is published.
+# installers as downloadable artifacts for two weeks. On a version tag (v*), the tested installers are
+# attached to that GitHub release, with the release notes from CHANGELOG.md.
 on:
   push:
+    tags: ['v*']
     branches: [master]
     paths: ['src/**', 'extensions/**', 'scripts/**', 'test/desktop.ts', 'package.json', 'package-lock.json', '.github/workflows/desktop.yml']
   workflow_dispatch:
@@ -60,3 +62,36 @@ jobs:
           path: ${{ matrix.files }}
           retention-days: 14
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Release with the tested installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # This version's section of CHANGELOG.md, without its heading.
+          awk -v v="${TAG#v}" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ {on=0} /^\[/ {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+          cat >> notes.md <<'NOTES'
+
+          ### Installers
+
+          The desktop app for Windows (`.exe`), Apple Silicon Macs (`.dmg`) and Debian or Ubuntu (`.deb`), each packaged and tested on its own OS. They aren't signed yet:
+          - **Windows:** when Windows warns, choose *More info → Run anyway*. The first time you open a table, allow it on private networks.
+          - **macOS:** after the first try, allow the app in *System Settings → Privacy & Security* and click *Open Anyway*.
+          - **Linux:** `sudo apt install ./<file>.deb`.
+
+          Players need no installer: they join from the link in a browser and can add the table to their home screen. See the [README](https://github.com/aliyusufergin/theseus-vtt#readme) (Turkish guide: [README.tr.md](https://github.com/aliyusufergin/theseus-vtt/blob/master/README.tr.md)).
+          NOTES
+          gh release create "$TAG" installers/* --title "Theseus $TAG" --notes-file notes.md --verify-tag

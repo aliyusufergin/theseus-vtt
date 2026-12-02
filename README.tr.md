@@ -42,8 +42,7 @@ Terminal açmadan masayı başlatmak için bilgisayar uygulamasını kullan.
 - **Oyunun verisi:** kullanıcı klasöründe durur. Yeri başlangıç ekranının altında yazar; **Masa → Oyun verisinin klasörünü aç** ile de açılır. Ajanın `npm run ext -- propose` komutu masayı orada kendiliğinden bulur.
 
 **Kurulum dosyaları:** Windows için `.exe`, Apple Silicon Mac için `.dmg`, Debian/Ubuntu için `.deb`.
-1. GitHub'da [Desktop app](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/desktop.yml) iş akışının son çalışmasını aç.
-2. **Artifacts** altından kendi sistemininkini indir. Dosyalar 14 gün saklanır; sürüm yayımlanınca kurulum dosyaları orada da olacak.
+GitHub'da [son sürüm](https://github.com/aliyusufergin/theseus-vtt/releases/latest) sayfasındaki **Assets** bölümünden kendi sistemininkini indir. Her dosya, eklenmeden önce kendi işletim sisteminde paketlenip sınanıyor.
 
 Kurulum dosyaları henüz imzalı değil, sistem ilk açılışta uyarır:
 - **Windows:** "Ek bilgi → Yine de çalıştır" de. Masayı ilk açışta güvenlik duvarı sorarsa özel ağlara izin ver; yoksa aynı ağdaki oyuncular bağlanamaz.

@@ -4,30 +4,6 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ## [Unreleased]
 
-### Added
-
-- `npm run bench`: one performance check for the server, the network path and the browser, compared with saved numbers.
-- Desktop app (Electron) for Windows, macOS and Linux. It opens a table on this computer with no terminal, or joins one from a pasted link. Its menu turns the internet tunnel on and off. Installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`) are built and tested on each OS by the Desktop app workflow.
-- The table can be installed as an app on phones and computers (PWA). When the table can't be reached, the installed app shows a page explaining why.
-- The GM's screen lists the player link for every address players can reach (the local network and the tunnel), each with a copy button.
-
-- Fused builds: an agent can make a faster build of the whole table (core included) following `FUSION.md`. `npm run fuse -- init | check | propose` makes the working copy, then runs every installed extension's scenarios and the end-to-end test against the build over the network, then sends it to the GM. The GM sees the measured difference (`npm run bench -- --build`) and the check result, and chooses whether to run on it. One click goes back to the standard build. The desktop menu and `npm start -- --standard` do too, and so does a crash of the fused build.
-
-- `examples/spell-areas`: a second extension written by a fresh agent from one request: circles on the map, hidden ones for the GM only.
-
-### Changed
-
-- `npm run bench` measures the network part from outside, against a server started as its own process (`--test`). That makes the same numbers comparable for any build. New measurements: changing the map over the network, and opening the table after a session.
-- Large maps get a quarter-resolution overview. Browsers load only the tiles in view and use the overview when zoomed out. A player's phone showing a whole 8000 px map now decodes 16 tiles instead of 256 (about 16 MB of memory instead of 256 MB). Cutting such a map takes longer on the server (1.05 → 1.25 s on the benchmark machine).
-
-### Security
-
-- Fog masks on JPEG maps now cover every compression block that holds a fogged pixel. Before, revealed pixels next to the fog kept faint traces of what was under it.
-
-### Fixed
-
-- Tests and benchmarks no longer leave temporary folders behind.
-
 ## [0.1.0] - 2026-12-02
 
 First public version.
@@ -42,10 +18,23 @@ First public version.
 - Reports to the GM of extensions that fail or slow the table, with a one-click rollback.
 - Export and import of a whole game as one file.
 - Extension manifest: API version (`api: 1`), dependencies (`needs`); dependents' scenarios rerun when an extension is replaced.
+- `npm run bench`: one performance check for the server, the network path and the browser, compared with saved numbers. The network part is measured from outside, against a server started as its own process, so the same numbers compare any build (`--build`).
+- Desktop app (Electron) for Windows, macOS and Linux. It opens a table on this computer with no terminal, or joins one from a pasted link. Its menu turns the internet tunnel on and off. Installers (Windows `.exe`, macOS `.dmg`, Linux `.deb`) are built and tested on each OS and attached to each release.
+- The table can be installed as an app on phones and computers (PWA). When the table can't be reached, the installed app shows a page explaining why.
+- The GM's screen lists the player link for every address players can reach (the local network and the tunnel), each with a copy button.
+- Fused builds: an agent can make a faster build of the whole table (core included) following `FUSION.md`. `npm run fuse -- init | check | propose` makes the working copy, then runs every installed extension's scenarios and the end-to-end test against the build over the network, then sends it to the GM. The GM sees the measured difference (`npm run bench -- --build`) and the check result, and chooses whether to run on it. One click goes back to the standard build. The desktop menu and `npm start -- --standard` do too, and so does a crash of the fused build.
+- Two example extensions, each written by a fresh agent from one request: `examples/initiative` (initiative order, monster hp kept from players) and `examples/spell-areas` (circles on the map, the GM's hidden ones never reach players).
 
 ### Performance
 
-- Map tiles and fog masks are encoded in parallel; an 8000 px map loads in about 1.1 s.
+- Map tiles and fog masks are encoded in parallel; an 8000 px map loads in about 1.25 s.
 - The map keeps the layers below a changing one as a single picture; dragging on an emulated phone went from a 50 ms to a 17 ms 95th-percentile frame.
 - A two-hour session (900 records) keeps token moves at 0.08 ms and a player's full view under 1.3 ms.
+- Large maps get a quarter-resolution overview. Browsers load only the tiles in view and use the overview when zoomed out. A player's phone showing a whole 8000 px map decodes 16 tiles instead of 256 (about 16 MB of memory instead of 256 MB).
 
+### Security
+
+- Hidden information never leaves the server: GM-only records, hidden rolls and whispers are filtered per player, and fog masks on JPEG maps cover every compression block that holds a fogged pixel, so no trace of what is under the fog survives in the revealed pixels next to it.
+
+[Unreleased]: https://github.com/aliyusufergin/theseus-vtt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/aliyusufergin/theseus-vtt/releases/tag/v0.1.0

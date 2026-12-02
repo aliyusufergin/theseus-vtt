@@ -70,7 +70,7 @@ The desktop app runs the same table without a terminal.
 
 The game is kept in your user folder (`Theseus/table` under the app data folder), and an agent's `npm run ext -- propose` finds it there.
 
-Installers are built and tested by the [Desktop app workflow](https://github.com/aliyusufergin/theseus-vtt/actions/workflows/desktop.yml): `.exe` for Windows, `.dmg` for Apple Silicon Macs, and `.deb` for Debian or Ubuntu. Open its latest run and download yours under **Artifacts**. Artifacts are kept for 14 days; releases will carry the installers once they are published.
+Download the installer from the [latest release](https://github.com/aliyusufergin/theseus-vtt/releases/latest): `.exe` for Windows, `.dmg` for Apple Silicon Macs, and `.deb` for Debian or Ubuntu. Each one is built and tested on its own OS before it is attached.
 
 The installers aren't signed yet:
 - **Windows:** when Windows warns, choose *More info → Run anyway*. The first time you open a table, allow it on private networks; otherwise players on your network can't reach it.
