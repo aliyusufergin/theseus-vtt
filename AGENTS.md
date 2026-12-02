@@ -191,6 +191,9 @@ A scenario fails if:
 
 - it throws or an assertion fails,
 - any extension throws, in a command or in a reaction,
+- any extension is slow: a command or reaction that holds the table more than 100 ms (everyone's actions wait meanwhile; the core's image work does not count), or a `see` rule that takes more than 30 ms over a player's whole view. The live table tells the GM the same, by name, with a "Geri al" button,
 - it does not finish within 10 seconds.
+
+Every scenario runs among about 400 background records (in `_arka_plan`, half of them with `x`, `y`), like a table in use; they are not reported as changes, but `t.view(user)` includes them.
 
 The scenario code itself drives the rules only: clicking in the UI is not scripted. The UI is checked by the look at the end of each scenario (above), so keep the UI a plain rendering of the state, with commands behind its buttons.

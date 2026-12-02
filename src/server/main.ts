@@ -26,7 +26,7 @@ for (const h of hosts) console.log(`  http://${h}:${srv.port}/#gm=${srv.ids.gmKe
 console.log('\nOyuncu linki (oyunculara gönder):');
 for (const h of hosts) console.log(`  http://${h}:${srv.port}/#join=${srv.ids.joinKey}`);
 for (const s of srv.table.statuses()) console.log(`\nEklenti: ${s.name} ${s.version} (${s.status}${s.reason ? ': ' + s.reason : ''})`);
-srv.table.onStatus = (prev => (s: any) => { prev?.(s); console.log(`Eklenti ${s.status === 'error' ? 'hatası' : s.status === 'missing' ? 'eksik' : 'durdu'}: ${s.name}: ${s.reason}`); })(srv.table.onStatus);
+srv.table.onStatus = (prev => (s: any) => { prev?.(s); console.log(`Eklenti ${s.status === 'error' ? 'hatası' : s.status === 'missing' ? 'eksik' : s.status === 'slow' ? 'yavaş' : 'durdu'}: ${s.name}: ${s.reason}`); })(srv.table.onStatus);
 
 let tunnel: ReturnType<typeof spawn> | undefined, shuttingDown = false;
 if (values.tunnel) {

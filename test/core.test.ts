@@ -361,6 +361,48 @@ test('fake table: a wrong result and a throwing reaction each fail their scenari
   assert.equal(results[1].changes.length, 1, 'the roll itself was still committed and is reported');
 });
 
+test('slow extensions: a command or reaction holding the table, or a slow visibility rule, is reported to the GM by name; the core\'s image work is not counted', async () => {
+  const busy = (ms: number) => `const t0 = performance.now(); while (performance.now() - t0 < ${ms}) {}`;
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  const said: ExtStatus[] = [];
+  t.onStatus = s => said.push(s);
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  await t.install(dice);
+  await t.install(ext('sluggish', `export default { commands: { go() { ${busy(150)} } }, reactTo: ['dice'], react() { ${busy(150)} } }`));
+  await t.install(ext('peeker', `export default { seeWhen: ['*'], see() { ${busy(1)} return true } }`));
+  const sharp = (await import('sharp')).default;
+  const big = await sharp({ create: { width: 6000, height: 6000, channels: 3, background: '#7a9a5a' } }).jpeg().toBuffer();
+  const started = performance.now();
+  assert.deepEqual(await t.command(gm, 'map', 'setMap', { asset: (assets.put(big) as { hash: string }).hash }), { ok: true });
+  assert.ok(performance.now() - started > 100, 'the image work itself takes a while');
+  await t.command(gm, 'fog', 'enable', { on: true });
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 3000, h: 3000 });
+  assert.deepEqual(said.filter(s => s.status === 'slow'), [], 'map and fog are not slow: their time is image work');
+  assert.deepEqual(await t.command(gm, 'sluggish', 'go', {}), { ok: true });
+  await t.command(gm, 'dice', 'roll', { expr: '1d6' });
+  await t.command(gm, 'sluggish', 'go', {});
+  const slow = said.filter(s => s.status === 'slow');
+  assert.equal(slow.length, 1, 'once a minute per extension');
+  assert.equal(slow[0].name, 'sluggish'); assert.match(slow[0].reason!, /"go" komutunda \d+ ms sürdü/);
+  t.projection(gm);
+  assert.ok(!said.some(s => s.name === 'peeker'), 'the GM\'s view asks no visibility rule');
+  t.projection(ayse);
+  const p = said.filter(s => s.name === 'peeker');
+  assert.equal(p.length, 1); assert.equal(p[0].status, 'slow'); assert.match(p[0].reason!, /görünürlük kuralı/);
+  assert.ok(!said.some(s => s.name === 'fog' || s.name === 'map'), 'only the one that was slow');
+  t.close();
+});
+
+test('fake table: scenarios run among a few hundred background records; a slow visibility rule fails its scenario', async () => {
+  const peeker = ext('peeker', `export default { seeWhen: ['x', 'y'], see() { const t0 = performance.now(); while (performance.now() - t0 < 0.2) {} return true } }`);
+  const [r] = await runScenarios([dice, peeker], [{ ext: 'peeker', list: [{ name: 'nothing happens', async run() {} }] }]);
+  assert.equal(r.ok, false); assert.match(r.error!, /peeker.*görünürlük kuralı/);
+  assert.deepEqual(r.changes, [], 'the background is not reported as a change');
+});
+
 test('fake table: dice, clock and ids are repeatable', async () => {
   const run = async () => (await runScenarios([dice], [{ ext: 'dice', list: [{ name: 'x', run: async t => { for (let i = 0; i < 5; i++) await t.ok(t.gm, 'dice', 'roll', { expr: '3d20' }); } }] }]))[0].changes;
   assert.deepEqual(await run(), await run());

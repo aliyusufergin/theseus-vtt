@@ -76,9 +76,10 @@ function onMessage(sock: WebSocket, m: any) {
     setConn(true, 'bağlı');
     $('export').hidden = me!.role !== 'gm';
     if (m.links) $('links').textContent = 'Oyuncu linki: ' + location.origin + location.pathname + m.links.join;
+    showInstalls(m.installs ?? []);
+    $('notices').replaceChildren(); // what still holds comes again just below
     for (const s of m.statuses ?? []) if (s.status !== 'running') notice(s);
     if (m.proposals) showProposals(m.proposals);
-    showInstalls(m.installs ?? []);
     mountPanels(m.exts);
     for (const ext of panels.keys()) postState(ext);
     return;
@@ -105,6 +106,13 @@ function onMessage(sock: WebSocket, m: any) {
 function notice(s: { name: string; reason?: string }) {
   const d = document.createElement('div');
   d.textContent = `"${s.name}" eklentisi: ${s.reason ?? ''}`;
+  // Installed through a proposal: it can be undone from right here.
+  const i = [...installs].reverse().find(i => i.exts.some(e => e.name === s.name));
+  if (i) {
+    const b = document.createElement('button'); b.textContent = 'Geri al';
+    b.onclick = () => ws?.send(JSON.stringify({ t: 'proposal', id: i.id, action: 'loss' }));
+    d.append(' ', b);
+  }
   $('notices').append(d);
 }
 
@@ -162,7 +170,9 @@ function showProposals(list: Proposal[]) {
 
 // Installs the GM approved, newest last; each can be rolled back, after seeing what would be lost.
 type Ext = { name: string; version: string };
+let installs: { id: string; at: number; exts: Ext[] }[] = [];
 function showInstalls(list: { id: string; at: number; exts: Ext[] }[]) {
+  installs = list;
   const box = $('installs');
   if (!list.length) { box.replaceChildren(); return; }
   const title = document.createElement('span'); title.textContent = 'Ajanla kurulanlar:';

@@ -67,6 +67,12 @@ export interface Rules {
 interface Loaded { source: ExtensionSource; rules?: Rules; failed?: string }
 
 const MAX_REACTION_DEPTH = 4;
+/**
+ * An extension is reported to the GM as slow when one command or reaction holds the table this
+ * long (everyone's actions wait meanwhile; the core's image work is not counted), or when its
+ * visibility rule takes this long over one player's whole view.
+ */
+export const SLOW_MS = 100, SLOW_SEE_MS = 30;
 
 export class Table {
   state: TableState;
@@ -191,6 +197,16 @@ export class Table {
     this.onStatus?.({ name, version, status: 'stopped', reason });
   }
 
+  /** Tell the GM an extension is slow, at most once a minute per extension. */
+  private slow(ext: string, reason: string) {
+    const now = performance.now(), last = this.slowSaid.get(ext);
+    if (last !== undefined && now - last < 60_000) return;
+    this.slowSaid.set(ext, now);
+    this.onStatus?.({ name: ext, version: this.exts.get(ext)?.source.manifest.version ?? '?', status: 'slow', reason });
+  }
+  private slowSaid = new Map<string, number>();
+  private seeChecked = -Infinity;
+
   /** Run one command, then let other extensions react. Commands are processed strictly in arrival order. */
   command(user: User, ext: string, name: string, args: unknown): Promise<CommandResult> {
     return this.serial(async () => {
@@ -233,9 +249,12 @@ export class Table {
     const raw: unknown[] = [];
     let ops: Op[];
     const ctx = this.ctx(ext, user, raw);
+    const started = performance.now();
     try {
       const res: any = await f(ctx);
       ctx.done = true;
+      const held = performance.now() - started - ctx.imageMs();
+      if (held > SLOW_MS) this.slow(ext, `${where} ${Math.round(held)} ms sürdü; bu sırada masadaki herkesin işlemi bekledi`);
       if (res && typeof res === 'object' && 'error' in res) return { ok: false, error: String(res.error) };
       ops = validateOps(raw);
     } catch (e) {
@@ -301,12 +320,33 @@ export class Table {
   }
 
   projection(user: User): Projection {
-    const out: Projection = {};
+    const out: Projection = {}, started = performance.now();
     for (const [ext, colls] of Object.entries(this.state.exts))
       for (const [coll, recs] of Object.entries(colls))
         for (const [id, rec] of Object.entries(recs))
           if (this.visible(user, ext, coll, id, rec)) ((out[ext] ??= {})[coll] ??= {})[id] = rec.data;
+    if (user.role !== 'gm' && performance.now() - started > SLOW_SEE_MS) this.slowSee(user);
     return out;
+  }
+
+  /** A player's view took long: find whose visibility rule it was, by timing each over the same records. */
+  private slowSee(user: User) {
+    if (performance.now() - this.seeChecked < 60_000) return; // the check itself costs as much again
+    this.seeChecked = performance.now();
+    for (const [name, l] of this.exts) {
+      const see = l.rules?.see;
+      if (l.failed || typeof see !== 'function') continue;
+      const when = l.rules!.seeWhen!, own = this.ownReader(name), started = performance.now();
+      for (const [ext, colls] of Object.entries(this.state.exts))
+        for (const [coll, recs] of Object.entries(colls))
+          for (const [id, rec] of Object.entries(recs)) {
+            const d = rec.data;
+            if (!when.includes('*') && !(d && typeof d === 'object' && when.every(f => Object.hasOwn(d, f)))) continue;
+            try { see(user, { ext, coll, id, data: d }, own); } catch { /* reported where it counts, in visible() */ }
+          }
+      const ms = performance.now() - started;
+      if (ms > SLOW_SEE_MS) this.slow(name, `görünürlük kuralı bir oyuncunun görünümünde ${Math.round(ms)} ms sürdü; bağlanırken ve sis değişince herkes bekliyor`);
+    }
   }
 
   /** The installed extensions that loaded, as their sources. */
@@ -350,10 +390,18 @@ export class Table {
     };
   }
 
-  private ctx(ext: string, user: User, ops: unknown[]): Ctx & { done?: boolean } {
+  private ctx(ext: string, user: User, ops: unknown[]): Ctx & { done?: boolean; imageMs(): number } {
     const images = this.images;
+    // Time with any image work in flight: the core's work, not the extension's.
+    let inFlight = 0, since = 0, imageMs = 0;
+    const timed = <T>(p: () => Promise<T>): Promise<T> => {
+      if (!images) throw new Error('no image store');
+      if (inFlight++ === 0) since = performance.now();
+      return p().finally(() => { if (--inFlight === 0) imageMs += performance.now() - since; });
+    };
     const late = () => { if (ctx.done) throw new Error('komut bittikten sonra yazılamaz (await unutulmuş olabilir)'); };
-    const ctx: Ctx & { done?: boolean } = {
+    const ctx: Ctx & { done?: boolean; imageMs(): number } = {
+      imageMs: () => imageMs + (inFlight ? performance.now() - since : 0),
       ...this.reader(ext),
       user: { ...user },
       random: sides => this.random(sides),
@@ -363,8 +411,8 @@ export class Table {
       del: (coll, id) => { late(); ops.push({ op: 'del', coll, id }); },
       ext: name => this.reader(name),
       images: {
-        tile: (asset, size) => { if (!images) throw new Error('no image store'); return images.tile(asset, size); },
-        mask: (asset, rects) => { if (!images) throw new Error('no image store'); return images.mask(asset, rects); },
+        tile: (asset, size) => timed(() => images!.tile(asset, size)),
+        mask: (asset, rects) => timed(() => images!.mask(asset, rects)),
       },
     };
     return ctx;

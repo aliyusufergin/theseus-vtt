@@ -17,6 +17,9 @@ import type { ExtensionSource, User, Visibility } from '../core/types.ts';
  */
 export interface Scenario { name: string; run(t: FakeTable): unknown }
 
+/** Where the fake table's background records live; not an extension. */
+export const BACKGROUND = '_arka_plan';
+
 export class FakeTable {
   readonly gm: User = { id: 'gm', name: 'GM', role: 'gm' };
   /** Problems extensions reported while the scenario ran (a throw, a failed load). Any of them fails the scenario. */
@@ -51,6 +54,10 @@ export class FakeTable {
     t.table.onStatus = undefined; // while installing, an extension may briefly lack one installed after it
     for (const s of sources) await t.table.install(s.rules === undefined ? s : { ...s, rules: `${s.rules}\n//# fake-${n}` });
     t.table.onStatus = report;
+    // A table in use holds a few hundred records: rolls, messages, things on the map. Every scenario
+    // runs among them, so a visibility rule that is slow per record shows up (as a "slow" problem).
+    t.table.state.exts[BACKGROUND] = { kayit: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`b${i}`, {
+      visibleTo: 'all' as const, data: i % 2 ? { x: (i * 37) % 4000, y: (i * 91) % 4000, w: 50, h: 50, not: 'arka plan' } : { not: 'arka plan', n: i } }])) };
     // A missing dependency is checked for the extensions being tried (newExtensionProblems), not for every one installed.
     for (const s of t.table.statuses()) if (s.status === 'stopped') t.problems.push(`${s.name}: ${s.reason}`);
     return t;

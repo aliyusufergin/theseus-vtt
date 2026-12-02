@@ -75,9 +75,10 @@ export async function runScenarios(sources: ExtensionSource[], scenarios: { ext:
           Promise.resolve().then(() => s.run(t)),
           new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`${TIMEOUT_MS / 1000} saniyede bitmedi`)), TIMEOUT_MS); }),
         ]);
-        if (t.problems.length) error = 'eklenti hatası: ' + t.problems.join('; ');
+        t.table.projection({ id: 'p-0', name: '', role: 'player' }); // a player's whole view: is any visibility rule slow?
+        if (t.problems.length) error = 'eklenti sorunu: ' + t.problems.join('; ');
       } catch (e) {
-        error = (e instanceof Error ? e.message : String(e)) + (t.problems.length ? ` (eklenti hatası: ${t.problems.join('; ')})` : '');
+        error = (e instanceof Error ? e.message : String(e)) + (t.problems.length ? ` (eklenti sorunu: ${t.problems.join('; ')})` : '');
       } finally { clearTimeout(timer); }
       const r: ScenarioResult = { ext, name: s.name, ok: !error, ...(error ? { error } : {}), changes: diff(before, t.table.state.exts), users: t.names(), ms: Math.round(performance.now() - started) };
       out.push(r);

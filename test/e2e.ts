@@ -241,12 +241,13 @@ await until(async () => (await text(bora)).includes('AFTER-BAD'), 'Bora has the 
 const rollsBefore = await bora.evaluate(() => Object.keys((window as any).theseus.state.dice?.rolls ?? {}).length);
 let asked = '';
 gm.once('dialog', d => { asked = d.message(); d.accept(); });
-await gm.locator('#installs button', { hasText: 'Geri al' }).click();
+await gm.locator('#notices button', { hasText: 'Geri al' }).click(); // right on the notice about it
 await until(() => bora.locator('[data-ext="bad"]').count().then(n => n === 0), 'bad extension gone for Bora');
 assert.match(asked, /bad/); assert.match(asked, /dice: 1/, 'the GM was told the roll would be lost');
 await until(async () => !(await text(bora)).includes('AFTER-BAD'), 'the roll after the install is undone');
 assert.equal(await bora.evaluate(() => Object.keys((window as any).theseus.state.dice?.rolls ?? {}).length), rollsBefore - 1);
 assert.equal(await gm.locator('#installs').innerText(), '');
+assert.ok(!(await gm.locator('#notices').innerText()).includes('boom'), 'the notice about it went with it');
 await roll(bora, '1d4', { label: 'AFTER-ROLLBACK', tap: true });
 await until(async () => (await text(gm)).includes('AFTER-ROLLBACK'), 'the table goes on');
 step('GM tek tıkla geri aldı: önce neyin kaybolacağını gördü; eklenti herkesin ekranından kalktı, kurulumdan sonraki zar geri alındı, masa devam ediyor');

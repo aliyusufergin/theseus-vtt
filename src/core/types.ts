@@ -49,4 +49,4 @@ export interface ExtensionSource { manifest: Manifest; rules?: string; ui?: stri
  * 'error': one command failed, the extension keeps running. 'stopped': it could not load.
  * 'missing': it runs, but an extension it needs is not installed.
  */
-export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped' | 'error' | 'missing'; reason?: string };
+export type ExtStatus = { name: string; version: string; status: 'running' | 'stopped' | 'error' | 'missing' | 'slow'; reason?: string };
