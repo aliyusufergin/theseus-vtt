@@ -65,6 +65,6 @@
 ## Kullanıcı
 - Kullanıcıyla Türkçe konuşulur.
 - Depo: github.com/aliyusufergin/theseus-vtt (herkese açık, `master`). Kullanıcı her adımın commit'ini GitHub'a kendiliğinden yüklemeye izin verdi (2026-12-02). Başka dışa dönük işler (tünel, yeni servis, yeni sürüm etiketi) yine ayrı izin ister.
-- Sürümler: `v*` etiketi yüklenince `desktop.yml` üç sistemin kurulum dosyasını paketleyip sınar ve GitHub sürümüne CHANGELOG'daki o sürümün notlarıyla ekler. `v0.1.0` 2026-12-02'de kullanıcının onayıyla yayınlandı. Özel güvenlik bildirimi açık.
+- Sürümler: `v*` etiketi yüklenince `desktop.yml` üç sistemin kurulum dosyasını paketleyip sınar ve GitHub sürümüne CHANGELOG'daki o sürümün notlarıyla ekler. `v0.1.0` ve `v0.2.0` (kalıcı adres) 2026-12-02.de kullanıcının onayıyla yayınlandı. Özel güvenlik bildirimi açık.
 - `.work/` depoda ve depo herkese açık: kayda gizli bilgi (anahtar, e-posta, yerel adres, makine yolu) yazılmaz.
 - Repo: README İngilizce tanıtım, `README.tr.md` Türkçe ayrıntılı kullanım rehberi; bir özellik değişince ikisi de güncellenir. Değişiklikler `CHANGELOG.md`'nin `Unreleased` bölümüne yazılır. Güvenlik bildirimi GitHub'ın özel bildirim yoluyla (`SECURITY.md`).
