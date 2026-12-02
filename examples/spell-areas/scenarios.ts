@@ -121,4 +121,15 @@ export default [
       assert.ok(t.sees(ayse, S, 'circles', byLabel(t, 'GM açıkta').id));
     },
   },
+  {
+    name: 'Bir oyuncu 50 daire çizdikten sonra bir tane daha çizmeye çalışınca → reddediliyor; birini silince yine çizebiliyor, GM\'e sınır yok',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      for (let i = 0; i < 50; i++) await t.ok(ayse, S, 'add', { x: 10 * i, y: 10, squares: 1, label: 'D' + i });
+      assert.match(await t.fails(ayse, S, 'add', { x: 5, y: 5, squares: 1 }), /En çok 50/);
+      await t.ok(ayse, S, 'remove', { id: byLabel(t, 'D0').id });
+      await t.ok(ayse, S, 'add', { x: 5, y: 5, squares: 1, label: 'yeni' });
+      for (let i = 0; i < 51; i++) await t.ok(t.gm, S, 'add', { x: 10 * i, y: 50, squares: 1 });
+    },
+  },
 ] satisfies Scenario[];

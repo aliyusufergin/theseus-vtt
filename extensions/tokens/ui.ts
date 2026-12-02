@@ -71,8 +71,9 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
   };
 
   const pos = (id: string, t: Token) => dragging.get(id) ?? t;
-  let offLayer = () => {}, offPointer = () => {};
+  let offLayer = () => {}, offPointer = () => {}, gone = false;
   table.use<MapApi>('map').then(m => {
+    if (gone) return; // the panel was removed before the map was ready: draw nothing, catch no taps
     map = m;
     offLayer = m.addLayer(Z, g => {
       for (const [id, t] of Object.entries(tokens)) {
@@ -110,6 +111,6 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
       m.redraw(Z);
     });
   });
-  return () => { offLayer(); offPointer(); };
+  return () => { gone = true; offLayer(); offPointer(); };
 };
 export default mount;

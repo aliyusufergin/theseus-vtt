@@ -79,8 +79,9 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
 
   form.onsubmit = e => { e.preventDefault(); say({ ok: true }); setPicking(!picking); };
 
-  let offLayer = () => {}, offPointer = () => {};
+  let offLayer = () => {}, offPointer = () => {}, gone = false;
   table.use<MapApi>('map').then(m => {
+    if (gone) return; // the panel was removed before the map was ready: draw nothing, catch no taps
     map = m;
     offLayer = m.addLayer(Z, (g, view) => {
       for (const c of Object.values(circles)) {
@@ -110,6 +111,6 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
       return true;
     });
   });
-  return () => { offLayer(); offPointer(); };
+  return () => { gone = true; offLayer(); offPointer(); };
 };
 export default mount;

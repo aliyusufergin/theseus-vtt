@@ -405,6 +405,17 @@ if (BUILD) {
   srv = await serve(port, true);
   await gm.locator('.fused').waitFor({ timeout: 15000 });
   assert.match(await gm.locator('.fused').innerText(), /hızlandırılmış/);
+  // In the mode the GM actually runs it: Bora opens the table again and gets everything he may see, nothing more.
+  const fusedFrames: string[] = [];
+  const boraFused = await boraCtx.newPage();
+  boraFused.on('websocket', w => w.on('framereceived', f => fusedFrames.push(String(f.payload))));
+  await boraFused.goto(base);
+  await boraFused.waitForSelector('#conn[data-ok="1"]');
+  await until(async () => JSON.stringify(await boraFused.evaluate(() => (window as any).theseus.state)) === JSON.stringify(boraView), 'Bora sees the same table on the build as the GM runs it', 10000);
+  assert.ok(fusedFrames.some(f => f.includes('3d6+2')), "Bora's frames on the build were captured (his own roll is there)");
+  for (const secret of ['SECRET-MARKER', 'FISILTI-MARKER', 'GIZLI-ORK', '4321', source]) assert.ok(!fusedFrames.join('\n').includes(secret), `${secret} reached Bora on the build run as the GM's choice`);
+  await boraFused.close();
+  step(`Sürüm GM'in seçtiği kipte (--fused): Bora masayı yeniden açtı, gördüğü aynı; gizli zar, fısıltı, gizli token, canavar canı ve haritanın tamamı yine ulaşmadı (${fusedFrames.length} mesaj tarandı)`);
   gm.once('dialog', d => d.accept());
   await gm.locator('.fused button', { hasText: 'Standart sürüme dön' }).click();
   assert.equal(await srv.exited, 75, 'the build stops with BACK_TO_STANDARD');

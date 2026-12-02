@@ -19,6 +19,8 @@ const find = (ctx: Ctx, id: unknown) => {
   return c && (!c.hidden || ctx.user.role === 'gm') ? c : undefined;
 };
 
+const MAX_PER_PLAYER = 50;
+
 export default {
   commands: {
     add(ctx: Ctx, a: { x?: number; y?: number; squares?: number; label?: string; color?: string; hidden?: boolean }) {
@@ -28,6 +30,8 @@ export default {
       const scene = ctx.ext('map').get('scene', 'current') as Scene | undefined;
       const grid = scene?.grid || DEFAULT_GRID;
       const gm = ctx.user.role === 'gm';
+      // A player tapping again and again must not fill the map (and everyone's screen).
+      if (!gm && ctx.list('circles').filter(r => (r.data as Circle).owner === ctx.user.id).length >= MAX_PER_PLAYER) return { error: `En çok ${MAX_PER_PLAYER} daire çizebilirsin; önce birini sil` };
       const c: Circle = {
         x, y, r: squares * grid, squares,
         label: String(a?.label ?? '').trim().slice(0, 30),
