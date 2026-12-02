@@ -382,11 +382,13 @@ test('slow extensions: a command or reaction holding the table, or a slow visibi
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 3000, h: 3000 });
   assert.deepEqual(said.filter(s => s.status === 'slow'), [], 'map and fog are not slow: their time is image work');
   assert.deepEqual(await t.command(gm, 'sluggish', 'go', {}), { ok: true });
+  assert.ok(!said.some(s => s.status === 'slow'), 'one slow call could be a GC pause: not yet');
   await t.command(gm, 'dice', 'roll', { expr: '1d6' });
   await t.command(gm, 'sluggish', 'go', {});
   const slow = said.filter(s => s.status === 'slow');
   assert.equal(slow.length, 1, 'once a minute per extension');
-  assert.equal(slow[0].name, 'sluggish'); assert.match(slow[0].reason!, /"go" komutunda \d+ ms sürdü/);
+  assert.equal(slow[0].name, 'sluggish'); assert.match(slow[0].reason!, /tepkide \d+ ms sürdü/, 'the second slow call in a row');
+  assert.ok(t.notices().some(s => s.name === 'sluggish' && s.status === 'slow'), 'kept for a GM who reconnects');
   t.projection(gm);
   assert.ok(!said.some(s => s.name === 'peeker'), 'the GM\'s view asks no visibility rule');
   t.projection(ayse);

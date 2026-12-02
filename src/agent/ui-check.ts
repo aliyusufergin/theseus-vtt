@@ -2,7 +2,8 @@
 // client and opened in a headless browser, as the GM (desktop) and as each player (phone). For the
 // extension under test it reports errors in the page, whether its panel shows anything, whether it
 // drew on the map, and a screenshot the agent can look at.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser } from 'playwright';
@@ -26,12 +27,10 @@ const TRACK = `(() => {
 export class UiCheck {
   private constructor(private browser: Browser, private dir: string) {}
 
-  /** Screenshots go under dir. Fails with a message the agent can act on if there is no browser. */
-  static async open(dir: string): Promise<UiCheck | { error: string }> {
+  /** Screenshots go to a new folder of their own (`dir`). Fails with a message the agent can act on if there is no browser. */
+  static async open(): Promise<UiCheck | { error: string }> {
     try {
-      const b = await chromium.launch();
-      rmSync(dir, { recursive: true, force: true });
-      return new UiCheck(b, dir);
+      return new UiCheck(await chromium.launch(), mkdtempSync(join(tmpdir(), 'theseus-ui-')));
     } catch (e) {
       return { error: `başsız tarayıcı açılamadı (${String((e as Error).message).split('\n')[0]}). Kurmak için: npx playwright install --with-deps chromium` };
     }
@@ -43,15 +42,20 @@ export class UiCheck {
     const players = Object.entries(t.names()).map(([id, name]) => ({ id, name, token: key() }));
     const gmKey = key();
     writeFileSync(join(t.dir, 'table.json'), JSON.stringify({ gmKey, joinKey: key(), players }));
+    const before = t.problems.length, report = t.table.onStatus;
     const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: t.dir, extDir: t.dir, clientDir: CLIENT, existing: t.table });
+    const served = t.table.onStatus;
+    t.table.onStatus = s => { report?.(s); served?.(s); }; // a command the UI sends that throws is a problem too
     const base = `http://127.0.0.1:${srv.port}/`;
     const out = join(this.dir, ext);
     mkdirSync(out, { recursive: true });
     try {
-      return await Promise.all([
+      const looks = await Promise.all([
         this.one(base + '#gm=' + gmKey, undefined, ext, 'GM', join(out, `${name}-gm.png`)),
         ...players.map(p => this.one(base, p.token, ext, p.name, join(out, `${name}-${p.id}.png`))),
       ]);
+      looks[0].errors.push(...t.problems.slice(before).map(p => 'arayüzün gönderdiği komutta: ' + p));
+      return looks;
     } finally { await srv.close(); }
   }
 
@@ -96,5 +100,6 @@ export class UiCheck {
     } finally { await ctx.close(); }
   }
 
+  get folder() { return this.dir; }
   close() { return this.browser.close(); }
 }

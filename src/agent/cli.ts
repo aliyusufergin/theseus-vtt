@@ -8,7 +8,6 @@
 //   propose folder…           test, then send the extensions to the running table (this machine,
 //                             --data ./data) for the GM to approve in the browser.
 import { existsSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { readExtension, readExtensions } from '../server/extensions.ts';
@@ -59,14 +58,13 @@ if (folders.length) for (const d of dependents([...sources.values()], new Set(te
 
 // The UI of the extensions being tried, on the table each of their scenarios left behind.
 const withUi = new Set(tested.filter(t => sources.get(t.ext)?.ui !== undefined).map(t => t.ext));
-const shots = join(tmpdir(), 'theseus-ui');
 let ui: UiCheck | undefined;
 if (withUi.size && !values['no-ui']) {
-  const u = await UiCheck.open(shots);
+  const u = await UiCheck.open();
   if ('error' in u) { console.error('✗ arayüz sınanamadı: ' + u.error); broken = true; } else ui = u;
 }
 const results = await runScenarios([...sources.values()], scenarios, async (t, r, i) => {
-  if (!ui || !withUi.has(r.ext)) return;
+  if (!ui || !withUi.has(r.ext) || r.error?.includes('saniyede bitmedi')) return; // a timed-out scenario is still running
   r.ui = await ui.look(t, r.ext, String(i + 1).padStart(2, '0'));
   const bad = r.ui.filter(l => l.errors.length).map(l => `${l.user}: ${l.errors.join(' | ')}`);
   if (bad.length) { r.ok = false; r.error = (r.error ? r.error + '; ' : '') + 'arayüz hatası: ' + bad.join('; '); }
@@ -114,5 +112,5 @@ function print(results: ScenarioResult[]) {
   }
   const bad = results.filter(r => !r.ok).length;
   console.log(`\n${results.length - bad}/${results.length} senaryo tuttu`);
-  if (results.some(r => r.ui)) console.log(`Arayüz görüntüleri: ${shots} (her senaryonun sonunda GM'in ve oyuncuların ekranı; bak ve beklediğin gibi mi kontrol et)`);
+  if (results.some(r => r.ui)) console.log(`Arayüz görüntüleri: ${ui!.folder} (her senaryonun sonunda GM'in ve oyuncuların ekranı; bak ve beklediğin gibi mi kontrol et)`);
 }

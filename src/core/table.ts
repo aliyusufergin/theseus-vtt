@@ -11,6 +11,8 @@ import { Images, type Rect, type Tile } from './images.ts';
 
 export interface TableOptions {
   snapshotEvery?: number;
+  /** How many slow calls in a row before an extension is reported slow (default 2: one GC pause is not the extension's fault). */
+  slowAfter?: number;
   assets?: Assets;
   /** Replaceable for tests and the fake table, so scenarios are repeatable. */
   random?: (sides: number) => number;
@@ -95,6 +97,7 @@ export class Table {
 
   constructor(private store: LogStore, opts: TableOptions = {}) {
     this.snapshotEvery = opts.snapshotEvery ?? 200;
+    this.slowAfter = opts.slowAfter ?? 2;
     this.random = opts.random ?? (sides => randomInt(1, Math.floor(sides) + 1));
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? randomUUID;
@@ -130,6 +133,7 @@ export class Table {
       ({ state: this.state, seq: this.seq } = this.store.load());
       this.sinceSnapshot = 0;
       this.exts = new Map();
+      this.notes.clear();
       for (const f of failed) this.fail(f.name, '?', f.reason);
       for (const r of ready) this.activate(r);
       this.onUiChange?.();
@@ -172,6 +176,7 @@ export class Table {
     this.exts.delete('!' + r.name);
     if (this.state.installed[r.name] !== r.v) this.commit({ seq: 0, at: Date.now(), kind: 'install', ext: r.name, v: r.v });
     this.exts.set(r.name, r.loaded);
+    this.notes.delete(r.name); // a new version starts with a clean slate
     if (r.loaded.failed) this.onStatus?.({ name: r.name, version: r.loaded.source.manifest.version, status: 'stopped', reason: r.loaded.failed });
     // Tell the GM about a newly missing dependency once, not on every install.
     const now = new Map(this.statuses().filter(s => s.status === 'missing').map(s => [s.name, s]));
@@ -202,9 +207,16 @@ export class Table {
     const now = performance.now(), last = this.slowSaid.get(ext);
     if (last !== undefined && now - last < 60_000) return;
     this.slowSaid.set(ext, now);
-    this.onStatus?.({ name: ext, version: this.exts.get(ext)?.source.manifest.version ?? '?', status: 'slow', reason });
+    this.tell({ name: ext, version: this.exts.get(ext)?.source.manifest.version ?? '?', status: 'slow', reason });
   }
   private slowSaid = new Map<string, number>();
+  private slowStreak = new Map<string, number>();
+  private slowAfter: number;
+
+  /** The last error or slowness of each extension, so a GM who reconnects still sees it. */
+  private notes = new Map<string, ExtStatus>();
+  notices(): ExtStatus[] { return [...this.notes.values()]; }
+  private tell(s: ExtStatus) { this.notes.set(s.name, s); this.onStatus?.(s); }
   private seeChecked = -Infinity;
 
   /** Run one command, then let other extensions react. Commands are processed strictly in arrival order. */
@@ -254,12 +266,14 @@ export class Table {
       const res: any = await f(ctx);
       ctx.done = true;
       const held = performance.now() - started - ctx.imageMs();
-      if (held > SLOW_MS) this.slow(ext, `${where} ${Math.round(held)} ms sürdü; bu sırada masadaki herkesin işlemi bekledi`);
+      const streak = held > SLOW_MS ? (this.slowStreak.get(ext) ?? 0) + 1 : 0;
+      this.slowStreak.set(ext, streak);
+      if (streak >= this.slowAfter) this.slow(ext, `${where} ${Math.round(held)} ms sürdü; bu sırada masadaki herkesin işlemi bekledi`);
       if (res && typeof res === 'object' && 'error' in res) return { ok: false, error: String(res.error) };
       ops = validateOps(raw);
     } catch (e) {
       const reason = `${where} hata: ${errText(e)}`;
-      this.onStatus?.({ name: ext, version: this.exts.get(ext)!.source.manifest.version, status: 'error', reason });
+      this.tell({ name: ext, version: this.exts.get(ext)!.source.manifest.version, status: 'error', reason });
       return { ok: false, error: reason };
     }
     if (ops.length) {

@@ -18,7 +18,7 @@ import type { ExtensionSource, User, Visibility } from '../core/types.ts';
 export interface Scenario { name: string; run(t: FakeTable): unknown }
 
 /** Where the fake table's background records live; not an extension. */
-export const BACKGROUND = '_arka_plan';
+export const BACKGROUND = 'arka plan'; // not a valid extension name, so it cannot collide
 
 export class FakeTable {
   readonly gm: User = { id: 'gm', name: 'GM', role: 'gm' };
@@ -40,6 +40,7 @@ export class FakeTable {
       random: sides => this.rolls.length ? this.rolls.shift()! : 1 + Math.floor(this.next() * Math.floor(sides)),
       now: () => this.clock,
       newId: () => `id-${++this.ids}`,
+      slowAfter: 1, // an agent's quiet machine: once is enough
     });
     this.table.onStatus = s => { if (s.status !== 'running') this.problems.push(`${s.name}: ${s.reason}`); };
   }
@@ -92,7 +93,7 @@ export class FakeTable {
   }
 
   /** Everything this user's browser would hold: ext → collection → id → data. */
-  view(user: User): Record<string, Record<string, Record<string, any>>> { return structuredClone(this.table.projection(user)); }
+  view(user: User): Record<string, Record<string, Record<string, any>>> { const { [BACKGROUND]: _, ...v } = this.table.projection(user); return structuredClone(v); }
 
   /** Would this record reach this user's browser? */
   sees(user: User, ext: string, coll: string, id: string): boolean {

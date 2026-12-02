@@ -83,7 +83,7 @@ export async function startServer(o: ServerOptions) {
     conns.set(ws, { user, seen: keysOf(state) });
     send(ws, {
       t: 'welcome', me: user, token, state, exts: uiList(), users: ids.users(),
-      ...(user.role === 'gm' ? { statuses: table.statuses(), links: { join: '#join=' + ids.joinKey }, proposals: proposals.list(), installs: proposals.installs() } : {}),
+      ...(user.role === 'gm' ? { statuses: [...table.statuses(), ...table.notices()], links: { join: '#join=' + ids.joinKey }, proposals: proposals.list(), installs: proposals.installs() } : {}),
     });
   };
 
