@@ -10,10 +10,14 @@
   button { font: inherit; padding: .5rem 1rem; }
 </style>
 <h1>Masaya ulaşılamıyor</h1>
-<p>Masa şu an kapalı olabilir, ya da adresi değişmiş olabilir (internet tüneli her açılışta yeni bir adres alır).</p>
+<p>Masa şu an kapalı olabilir, yeni açılıyor olabilir, ya da adresi değişmiş olabilir (geçici internet adresi her açılışta değişir).</p>
 <ul>
-  <li>Masa açıksa ve aynı ağdaysan: biraz sonra yeniden dene.</li>
+  <li>Masa açılınca bu sayfa kendiliğinden masaya geçer; birkaç saniyede bir yeniden deniyor.</li>
   <li>GM sana yeni bir link gönderdiyse onu aç ve aynı adı yaz; masaya eski kimliğinle dönersin.</li>
 </ul>
-<button onclick="location.reload()">Yeniden dene</button>
+<button onclick="location.reload()">Şimdi yeniden dene</button>
+<script>
+  // While the page is in view, try again now and then; the table may only be starting (a tunnel takes a few seconds).
+  setInterval(() => { if (document.visibilityState === 'visible') fetch('/manifest.webmanifest', { cache: 'no-store' }).then(r => { if (r.ok) location.reload(); }, () => {}); }, 5000);
+</script>
 </html>

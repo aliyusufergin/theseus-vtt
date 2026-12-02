@@ -112,7 +112,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 1. **Grupla ilk gerçek oturum.** Kullanıcı yapar; diğer maddeler beklemeden ilerler. **MILESTONE**
 2. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-3. **Kalıcı internet adresi: Cloudflare adlı tünel** (Tailscale Funnel yapıldı), Quick Tunnel'ın yanında. Gerçek hesapla ve gerçek telefonla denenir (Mac'te). Kalıcı adresten kurulan telefon uygulamasının oturumlar arasında çalışması gerçek telefonda henüz denenmedi.
+3. **Kalıcı internet adresi: Cloudflare adlı tünel** (Tailscale Funnel yapıldı), Quick Tunnel'ın yanında. Gerçek hesapla ve gerçek telefonla denenir (Mac'te).
 4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**

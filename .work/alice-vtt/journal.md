@@ -212,3 +212,9 @@
   - Gerçek deneme (kullanıcı onayıyla, boş deneme masası): `tunnel-check --tailscale`. GM ve telefon emülasyonu bağlandı. Zar, 22 karo, sis çalıştı. Zarın GM'e gelmesi 240–420 ms. Funnel masayla birlikte kapandı. Betik 20 karo bekliyordu, oysa genel bakış karoları gelince 22 oluyor; GM'in sayısıyla karşılaştıracak şekilde düzeltildi.
   - Güvenlik (kullanıcıya anlatıldı): internete yalnız masanın portu açılıyor. Anahtarsız biri yalnız istemci kodunu alabiliyor. Anahtarlar 144 bit. Hız sınırı yok. Adres sertifika kayıtlarından bulunabilir. Adres makine adını içeriyor; kullanıcı Tailscale panelinden değiştirebilir.
   - Kurulu PWA'nın kalıcı adresle oturumlar arasında çalışması gerçek telefonda denenmedi (kullanıcıda).
+
+- **2026-12-02, Tailscale gerçek denemeleri (kullanıcı onayıyla).**
+  - Bağımsız kontrol sonrası sürüm de `tunnel-check --tailscale`'den geçti. Tailscale gerçekten "Available on the internet" yazıyor.
+  - Gerçek telefon (Brave): kalıcı adresten katıldı, ana ekrana kısayol eklendi (Brave WebAPK yapmıyor, kısayol tam ekran `WebappActivity` olarak açılıyor). Masa kapatıldı ve aynı adresle açıldı; uygulama aynı kimlikle ("Ali", yeni oyuncu yok) bağlandı.
+  - İlk açılışta, masa yeni açılırken Funnel birkaç saniye dışarıdan ulaşılamaz olduğu için "ulaşılamıyor" sayfası çıktı. Sayfa artık 5 sn'de bir manifest'i yokluyor ve masa açılınca kendisi geçiyor (e2e sınıyor). Metni geçici adrese özgü hale geldi.
+- **2026-12-02, bench düzeltmesi ve Mac kaydı.** GM ekranında sürüklenen T0, haritanın araç çubuğunun altında kalıyordu: fare bir input'a basıyordu, yani "dizüstü kare" ölçümü hiç sürükleme ölçmemişti (Linux kaydında da). Artık haritanın ortasındaki T24 sürükleniyor; nokta haritada değilse ya da token taşınmadıysa bench hata veriyor. Mac kaydı alındı (makine sakinken): dizüstü 0,9 ms, telefon emülasyonu 5,1 ms, harita yükleme 1468 ms; ardından koşu "gerileme yok".

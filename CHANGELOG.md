@@ -17,6 +17,8 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- The "table can't be reached" page of the installed phone app tries again by itself every few seconds and enters the table as soon as it is open (a table just started behind a tunnel takes a few seconds to be reachable).
+- `npm run bench` dragged a token lying under the map's toolbar on the GM's screen, so its laptop frame number measured no drag at all; it now drags one in the middle of the map and fails if the drag did not move the token. The saved baseline is now the Mac's.
 - With cloudflared missing, the desktop app's internet tunnel stayed "opening…" and could not be tried again.
 - `npm run bench` stopped part way (`kill`, Ctrl-C) no longer leaves its table server running or its temporary folder behind.
 - `AGENTS.md` pointed agents to the example extensions inside `extensions/`; they are in `examples/`.

@@ -148,9 +148,11 @@ await until(async () => (await gm.locator('#conn').getAttribute('data-ok')) === 
 const away = await boraCtx.newPage();
 await away.goto(base);
 assert.match(await away.locator('h1').innerText(), /Masaya ulaşılamıyor/);
-await away.close();
 step('Masa kapalıyken uygulamayı açan oyuncu ne olduğunu anlatan bir sayfa gördü');
 srv = await serve(port);
+await away.waitForSelector('#conn[data-ok="1"]', { timeout: 15000 });
+await away.close();
+step('Masa açılınca o sayfa kendiliğinden masaya geçti');
 for (const p of [gm, ayse, bora]) await p.waitForSelector('#conn[data-ok="1"]', { timeout: 10000 });
 for (const p of [gm, ayse, bora]) assert.ok((await text(p)).includes('Bora: 3d6+2'));
 assert.ok((await text(gm)).includes('SECRET-MARKER'));

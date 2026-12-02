@@ -1,21 +1,21 @@
 {
-  "machine": "Intel(R) N150 ×4, Node 22.22.1",
+  "machine": "Apple M4 Pro ×12, Node 26.13.1",
   "date": "2026-12-02",
   "results": {
-    "mapLoad": 1564.253,
-    "fogReveal": 67.467,
-    "move": 0.105,
-    "moveLate": 0.068,
-    "view": 0.543,
-    "viewSize": 106.696,
-    "tileAllowed": 0.097,
-    "restart": 24.69,
-    "reach": 0.979,
-    "reachP95": 1.263,
-    "frameGm": 16.7,
-    "framePhone": 16.8,
-    "phoneTiles": 5,
-    "setMapNet": 1420.605,
-    "open": 520.622
+    "mapLoad": 1468.224,
+    "fogReveal": 48.025,
+    "move": 0.068,
+    "moveLate": 0.069,
+    "view": 0.278,
+    "viewSize": 106.679,
+    "tileAllowed": 0.039,
+    "restart": 9.346,
+    "setMapNet": 1479.909,
+    "reach": 0.822,
+    "reachP95": 1.658,
+    "open": 170.321,
+    "frameGm": 0.9,
+    "framePhone": 5.1,
+    "phoneTiles": 5
   }
 }

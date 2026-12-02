@@ -227,11 +227,14 @@ async function served(serverJs: string, extDir: string) {
         await page.waitForSelector('#conn[data-ok="1"]');
         await page.waitForTimeout(4000); // tiles load
         if (rate > 1) await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate });
-        const from = await page.evaluate(async n => {
+        const at = () => page.evaluate(async n => {
           const m = await (window as any).theseus.use('map');
           const [, t] = Object.entries((window as any).theseus.state.tokens.tokens).find(([, t]: any) => t.name === n) as any;
-          return m.toScreen(t.x, t.y);
+          return { ...m.toScreen(t.x, t.y), mx: t.x as number };
         }, name);
+        const from = await at();
+        // The pointer must land on the map, not on a panel or toolbar drawn over it.
+        if (!(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', [from.x, from.y]))) throw new Error(`${name} haritada değil, bir panelin altında`);
         // Each rAF callback marks a frame's start; a pointer move is handled at the start of the
         // next frame, which draws it (the map redraws in rAF). Its cost is that frame's length, or
         // the one after if the drawing slipped there. Idle frames in between are left out.
@@ -244,6 +247,7 @@ async function served(serverJs: string, extDir: string) {
         for (let i = 1; i <= 60; i++) await page.mouse.move(from.x + i * 3, from.y + i * 2);
         await page.mouse.up();
         await page.waitForTimeout(200);
+        if (Math.abs((await at()).mx - from.mx) < 20) throw new Error('sürükleme token\'ı taşımadı; ölçülen sürükleme değil');
         const { f, m }: { f: number[]; m: number[] } = await page.evaluate(() => ({ f: (window as any).__frames, m: (window as any).__moves }));
         const cost = m.map(t => { const i = f.findIndex(s => s >= t); return i < 0 || i + 2 >= f.length ? NaN : Math.max(f[i + 1] - f[i], f[i + 2] - f[i + 1]); }).filter(c => c === c);
         if (cost.length < 30) throw new Error(`sürüklemede yeterli kare ölçülemedi (${cost.length})`);
@@ -251,7 +255,7 @@ async function served(serverJs: string, extDir: string) {
       };
       const gmPage = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
       await gmPage.goto(base2 + '#gm=' + srv.gmKey);
-      out.frameGm = await frames(gmPage, 'T0', 1);
+      out.frameGm = await frames(gmPage, 'T24', 1); // mid-map (T0 lies under the map's toolbar)
       const ctx = await browser.newContext({ ...devices['Pixel 7'], hasTouch: false });
       await ctx.addInitScript(t => localStorage.setItem('theseus:token', t), boraToken);
       const phone = await ctx.newPage();

@@ -1,6 +1,6 @@
 // Service worker: makes the table installable as an app, and explains when the table cannot be reached.
 // It never caches the table itself (code, state or images): those always come from the table.
-const OFFLINE = '/offline.html', CACHE = 'theseus-offline-1';
+const OFFLINE = '/offline.html', CACHE = 'theseus-offline-2';
 self.addEventListener('install', e => {
   // Only page loads need this worker: map tiles, images and code go straight to the network, so the
   // worker adds no delay to them (Chrome's static routing; elsewhere they pass through untouched).
