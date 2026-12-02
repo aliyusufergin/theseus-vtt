@@ -34,3 +34,21 @@ jobs:
         run: npm run ext -- test && npm run ext -- test examples/initiative
       - name: End-to-end
         run: npm run test:e2e
+
+  # The core on Windows: file handling differs there (the desktop app runs the same server).
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Core tests
+        run: npm test
+      - name: Extension scenarios
+        run: npm run ext -- test --no-ui

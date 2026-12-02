@@ -15,7 +15,7 @@ export function applyEntry(state: TableState, e: LogEntry): void {
 export function writeAtomic(path: string, text: string | Buffer) {
   const tmp = path + '.tmp';
   writeFileSync(tmp, text);
-  const fd = openSync(tmp, 'r'); fsyncSync(fd); closeSync(fd);
+  const fd = openSync(tmp, 'r+'); fsyncSync(fd); closeSync(fd); // r+: Windows flushes only files open for writing
   renameSync(tmp, path);
 }
 
