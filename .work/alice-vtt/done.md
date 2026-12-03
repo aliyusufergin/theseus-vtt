@@ -23,3 +23,4 @@
 - 2026-12-02 Kalıcı internet adresi, Tailscale Funnel: `npm start -- --tailscale` ya da uygulama menüsü; Funnel yalnız masa açıkken açık; izin, giriş ve kurulum eksikleri GM'e sayfasıyla söyleniyor; gerçek Funnel üzerinden deneme geçti (`tunnel-check --tailscale`).
 - 2026-12-02 Kalıcı adres gerçek telefonda: kurulan uygulama masa yeniden açılınca aynı adresle aynı kimliğe döndü; ulaşılamıyor sayfası kendiliğinden yeniden deniyor. Bench'in masaüstü sürüklemesi düzeltildi, Mac ölçüm kaydı alındı.
 - 2026-12-03 Masa ekranının düzeni: sekmeli paneller, davet penceresinde internet seçimi (kalıcı adres masanın kendi ekranında), masadakiler, boş harita yol gösterme ve sürükle-bırak; kullanıcı kabul etti, tema sonra.
+- Sahneler harita, token ve sise yerleşik; komutlar kendi yazdığını okuyor (2026-12-03).

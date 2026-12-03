@@ -102,14 +102,19 @@ export async function startServer(o: ServerOptions) {
   const fusionsChanged = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'fusions', ...fusionInfo() }); };
   proposals.onChange = () => { for (const [ws, c] of conns) if (c.user.role === 'gm') send(ws, { t: 'proposals', list: proposals.list(), installs: proposals.installs() }); };
   // A rollback replaced the whole state: every client starts over from a fresh view.
-  table.onReset = () => { for (const [ws, c] of conns) welcome(ws, c.user); };
+  table.onReset = () => { for (const [ws, c] of conns) welcomeNow(ws, c.user); }; // already between commands
   // Addresses players can reach this table at (set by whoever opened it: LAN, tunnel); the GM's screen lists them.
   let playerBases: string[] = [], tunnel: TunnelInfo = { on: false };
   const links = () => ({ join: '#join=' + ids.joinKey, bases: playerBases, tunnel: { ...tunnel, can: !!o.onTunnel } });
   /** Who is connected right now, so everyone sees who is at the table. */
   const online = () => [...new Set([...conns.values()].map(c => c.user.id))];
   const presence = () => { for (const ws of conns.keys()) send(ws, { t: 'users', users: ids.users(), online: online() }); };
-  const welcome = (ws: WebSocket, user: User, token?: string) => {
+  /** A new connection is welcomed between commands (see Table.atRest), then hears every change after. */
+  const welcome = (ws: WebSocket, user: User, token?: string) => table.atRest(() => {
+    if (ws.readyState !== ws.OPEN) return;
+    welcomeNow(ws, user, token); presence();
+  });
+  const welcomeNow = (ws: WebSocket, user: User, token?: string) => {
     const state = table.projection(user);
     conns.set(ws, { user, seen: keysOf(state) });
     send(ws, {
@@ -229,9 +234,12 @@ export async function startServer(o: ServerOptions) {
     const asset = /^\/asset\/([0-9a-f]{64})$/.exec(path);
     if (asset && req.method === 'GET') {
       const user = userOf(req);
-      const a = user && table.seesAsset(user, asset[1]) ? assets.get(asset[1]) : undefined;
-      if (!a) { res.writeHead(user ? 404 : 403).end(); return; }
-      res.writeHead(200, { ...HEADERS, 'content-type': a.type, 'cache-control': 'private, max-age=31536000, immutable' }).end(a.buf);
+      if (!user) { res.writeHead(403).end(); return; }
+      void table.atRest(() => table.seesAsset(user, asset[1])).then(ok => {
+        const a = ok ? assets.get(asset[1]) : undefined;
+        if (!a) { res.writeHead(404).end(); return; }
+        res.writeHead(200, { ...HEADERS, 'content-type': a.type, 'cache-control': 'private, max-age=31536000, immutable' }).end(a.buf);
+      }, () => { if (!res.headersSent) res.writeHead(500).end(); });
       return;
     }
     const ui = /^\/ext\/([A-Za-z0-9_-]+)\.js$/.exec(path);
@@ -257,9 +265,10 @@ export async function startServer(o: ServerOptions) {
     let inFlight = 0;
     // Commands per connection: bursts of 20, about 10 per second sustained.
     let bucket = 20, last = Date.now();
-    ws.on('message', raw => {
-      try { onMessage(raw); } catch (e) { console.error('message handling failed:', e); ws.terminate(); }
-    });
+    // Messages after a hello wait for its welcome (which waits for the table to be between commands), so they keep their order.
+    let welcomed: Promise<unknown> | undefined;
+    const handle = (raw: unknown) => { try { onMessage(raw); } catch (e) { console.error('message handling failed:', e); ws.terminate(); } };
+    ws.on('message', raw => { if (welcomed) welcomed = welcomed.then(() => handle(raw)); else handle(raw); });
     const onMessage = (raw: unknown) => {
       let m: any;
       try { m = JSON.parse(String(raw)); } catch { ws.close(1003, 'bad json'); return; }
@@ -269,7 +278,7 @@ export async function startServer(o: ServerOptions) {
         if (m.t === 'hello') {
           const u = ids.byGmKey(m.gmKey) ?? ids.byToken(m.token);
           if (!u) return send(ws, { t: 'denied' });
-          welcome(ws, u); presence();
+          welcomed = welcome(ws, u).catch(e => console.error(e));
           return;
         }
         if (m.t === 'join') {
@@ -278,7 +287,7 @@ export async function startServer(o: ServerOptions) {
           const j = ids.join(m.joinKey, m.name, online);
           if (!j) return send(ws, { t: 'denied' });
           if ('error' in j) return send(ws, { t: 'join-error', error: j.error });
-          welcome(ws, j.user, j.token); presence();
+          welcomed = welcome(ws, j.user, j.token).catch(e => console.error(e));
           return;
         }
         if (m.t === 'cmd') send(ws, { t: 'ack', cid: m.cid, ok: false, error: 'henüz masaya katılmadın' });

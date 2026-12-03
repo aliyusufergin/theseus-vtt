@@ -133,8 +133,9 @@ const files = cmd === 'propose' ? read() : {};
 const c = await check();
 const failed = !!c.problems.length || c.results.some(r => !r.ok);
 if (cmd === 'check') {
-  if (values.json) console.log(JSON.stringify({ problems: c.problems, results: c.results, e2e: c.e2e }, null, 2));
-  else report(c);
+  // Exit only once the output is written: a pipe takes 64 KB at a time, and exiting earlier cuts it there.
+  const out = values.json ? JSON.stringify({ problems: c.problems, results: c.results, e2e: c.e2e }, null, 2) + '\n' : (report(c), '');
+  await new Promise(done => process.stdout.write(out, done));
   process.exit(failed ? 1 : 0);
 }
 

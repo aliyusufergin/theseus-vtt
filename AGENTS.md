@@ -86,7 +86,7 @@ The full API is the `Ctx` and `Rules` types in `src/core/table.ts`. They are the
 
 - `ctx.put(coll, id, data, { visibleTo })` and `ctx.del(coll, id)` write only your own extension's data. **Without `visibleTo` the record goes to everyone.** Data is JSON, at most 64 KB per record. Every write is logged; that is what makes undo work.
 - **Never keep state in module variables.** It would not survive a restart or an undo.
-- `ctx.get`, `ctx.list`: read your own data.
+- `ctx.get`, `ctx.list`: read your own data, including what the command has written so far.
 - `ctx.ext('tokens').get(...)`, `ctx.ext('tokens').list(...)`: read another extension's data, read-only, hidden records included.
 - `ctx.user`: who sent the command, `{ id, name, role: 'gm' | 'player' }`.
 - `ctx.random(sides)`, `ctx.now()`, `ctx.newId()`: use these, never `Math.random`, `Date.now` or your own ids. The fake table controls them so scenarios repeat.
@@ -103,6 +103,7 @@ Hidden information must never reach a player's browser, not even in data the UI 
 - **`visibleTo`** decides who receives a record: `'all'`, or a list of user ids. The GM always receives everything. **Choose `visibleTo` for every record:** secret notes, monster stats and hidden rolls are `[]` (GM only) or `[ctx.user.id]`.
 - **Fog** hides from players every record with numeric `x`, `y` (and optional `w`, `h`, in map pixels) that is not fully revealed, unless `data.owner === player id`. A record that has a place on the map should carry `x`, `y`, so fog hides it automatically.
   - Fog reads `x`, `y` as the **top-left corner** of a `w` × `h` rectangle (a point when there is no `w`, `h`). For something held by its centre, like a circle, decide what must be revealed before players get it. If that is the whole circle, store `x: cx - r, y: cy - r, w: 2r, h: 2r`. If the centre point is enough, store the centre as `x`, `y` and nothing else.
+- **Scenes:** the GM can prepare several scenes and show one to the players (the live one). A record with a `scene` field (a scene id) reaches players only while that scene is live. Something placed on the map belongs in a scene: copy the scene from the token it belongs to, or take the scene the GM is working on from the map (`sceneFor(ctx)` in `extensions/map/rules.ts`). In the UI, draw only records of `map.scene()` (and those without a scene), and redraw on `map.onScene(...)`.
 - **Images and sounds:** the GM uploads them with `table.upload` (images: PNG, JPEG, WebP, GIF; sounds: MP3, M4A, AAC, OGG, WAV, FLAC; up to 50 MB). A player can download one only if a record they receive has its hash in a field named exactly `asset`. Records a player writes must not contain an `asset` field. In the UI, `table.asset(hash)` gives the file; play a sound from `URL.createObjectURL` of it.
 
 ## ui.ts

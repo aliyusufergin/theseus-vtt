@@ -37,6 +37,7 @@ export type CommandResult = { ok: true } | { ok: false; error: string };
 export interface Reader { get(coll: string, id: string): unknown; list(coll: string): { id: string; data: unknown }[] }
 
 /** What an extension's command (or reaction) receives. Writes go through put/del so the log and visibility see them. */
+/** get and list read this extension's own data, including what this command (or reaction) has written so far. */
 export interface Ctx extends Reader {
   user: User;
   random(sides: number): number;
@@ -114,6 +115,12 @@ export class Table {
   install(source: ExtensionSource): Promise<void> { return this.serial(() => this.load(source)); }
 
   /** Where the log is now: a point rollback() can return to. Runs in turn, after what is queued. */
+  /**
+   * Run f between commands, never while one and its reactions are half applied: what a player is
+   * sent or may fetch must not come from a table caught between two of a command's steps (a scene
+   * already live whose fog is still being drawn).
+   */
+  atRest<T>(f: () => T): Promise<T> { return this.serial(async () => f()); }
   mark(): Promise<number> { return this.serial(async () => this.seq); }
 
   /** The whole table at one moment, in turn with commands: state, where the log is, what is installed and what is stopped. */
@@ -429,10 +436,26 @@ export class Table {
       if (inFlight++ === 0) since = performance.now();
       return p().finally(() => { if (--inFlight === 0) imageMs += performance.now() - since; });
     };
+    const own = this.reader(ext);
     const late = () => { if (ctx.done) throw new Error('komut bittikten sonra yazılamaz (await unutulmuş olabilir)'); };
     const ctx: Ctx & { done?: boolean; imageMs(): number } = {
       imageMs: () => imageMs + (inFlight ? performance.now() - since : 0),
-      ...this.reader(ext),
+      // Reads see this command's own writes so far, as if they were already committed.
+      get: (coll, id) => {
+        for (let i = ops.length - 1; i >= 0; i--) {
+          const o = ops[i] as { op: string; coll: string; id: string; data?: unknown };
+          if (o.coll === coll && o.id === id) return o.op === 'del' ? undefined : structuredClone(o.data);
+        }
+        return own.get(coll, id);
+      },
+      list: coll => {
+        const all = new Map(own.list(coll).map(r => [r.id, r.data]));
+        for (const o of ops as { op: string; coll: string; id: string; data?: unknown }[]) {
+          if (o.coll !== coll) continue;
+          if (o.op === 'del') all.delete(o.id); else all.set(o.id, structuredClone(o.data));
+        }
+        return [...all].map(([id, data]) => ({ id, data }));
+      },
       user: { ...user },
       random: sides => this.random(sides),
       now: () => this.now(),

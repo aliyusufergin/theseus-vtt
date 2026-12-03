@@ -132,4 +132,21 @@ export default [
       for (let i = 0; i < 51; i++) await t.ok(t.gm, S, 'add', { x: 10 * i, y: 50, squares: 1 });
     },
   },
+  {
+    name: 'GM başka bir sahneyi hazırlarken daire çizince → oyuncular onu almıyor; sahne gösterilince görüyorlar, eski sahnenin dairesini görmüyorlar',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(600, 600) });
+      await t.ok(t.gm, S, 'add', { x: 100, y: 100, squares: 1, label: 'Eski' });
+      await t.ok(t.gm, 'map', 'addScene', { name: 'Orman' });
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(600, 600, '#14532d') });
+      await t.ok(t.gm, S, 'add', { x: 200, y: 200, squares: 2, label: 'Tuzak' });
+      assert.ok(!JSON.stringify(t.view(ayse)).includes('Tuzak'));
+      assert.ok(t.sees(ayse, S, 'circles', byLabel(t, 'Eski').id));
+      const forest = t.list('map', 'scenes').find(r => r.data.name === 'Orman')!.id;
+      await t.ok(t.gm, 'map', 'goLive', { id: forest });
+      assert.ok(t.sees(ayse, S, 'circles', byLabel(t, 'Tuzak').id));
+      assert.ok(!t.sees(ayse, S, 'circles', byLabel(t, 'Eski').id));
+    },
+  },
 ] satisfies Scenario[];

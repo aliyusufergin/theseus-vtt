@@ -70,10 +70,20 @@ export interface MapApi {
   center(): { x: number; y: number };
   /** World point to client (CSS pixel) coordinates. */
   toScreen(x: number, y: number): { x: number; y: number };
+  /**
+   * The scene on screen: for players the live one, for the GM the one they are preparing or showing.
+   * Records with a `scene` field belong to that scene; draw only those of this one (and those without).
+   */
   scene(): Scene | undefined;
+  /** The scene the players see (for the GM it may differ from scene()). */
+  liveScene(): Scene | undefined;
+  /** Called when the scene on screen, or the live one, changes. */
+  onScene(cb: () => void): () => void;
 }
 
-const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: Record<string, MapTile> }>) => {
+type MapState = { scene?: { current?: Scene }; scenes?: Record<string, Scene>; view?: { gm?: { id: string } }; tiles?: Record<string, MapTile> };
+
+const mount: Mount = (el, table: TableUi<MapState>) => {
   el.innerHTML = `
     <style>
       .map-tools { position: absolute; top: .6rem; left: .6rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding: .4rem; border-radius: 10px; background: color-mix(in srgb, var(--chrome, #1b2433) 92%, transparent); border: 1px solid var(--line, #444); }
@@ -83,6 +93,13 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
       .map-tools .grid { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted, #aaa); }
       .map-tools input[name=grid] { width: 4.5rem; }
       .map-tools .msg:empty { display: none; }
+      .map-tools .scenes { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+      .map-tools .scenes select { max-width: 12rem; }
+      .map-tools .live { color: var(--muted, #aaa); font-size: .9rem; }
+      .map-tools .live.away { color: var(--accent, #36f); }
+      .map-tools .edit { display: flex; flex-wrap: wrap; gap: .4rem; flex-basis: 100%; }
+      .map-tools .edit[hidden] { display: none; }
+      .map-tools .edit input { flex: 1; min-width: 8rem; }
       .map-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; pointer-events: none; }
       .map-empty > div { max-width: 26rem; display: grid; gap: .6rem; justify-items: center; }
       .map-empty b { font-size: 1.25rem; }
@@ -93,6 +110,19 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
     <canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block"></canvas>
     <div class="map-empty" hidden><div></div></div>
     <div class="map-tools" hidden>
+      <span class="scenes">
+        <select name="scene" aria-label="Sahne"></select>
+        <button name="live" class="primary">Oyunculara göster</button>
+        <span class="live" role="status"></span>
+        <button name="add">Yeni sahne</button>
+        <button name="edit" aria-expanded="false">Düzenle</button>
+      </span>
+      <form class="edit" hidden>
+        <input name="name" maxlength="40" aria-label="Sahnenin adı" autocomplete="off">
+        <button class="primary">Adı kaydet</button>
+        <button type="button" name="remove">Sahneyi sil</button>
+        <button type="button" name="close">Kapat</button>
+      </form>
       <label class="file">Harita yükle<input type="file" name="map" accept="image/png,image/jpeg,image/webp"></label>
       <label class="grid">Izgara <input type="number" name="grid" min="0" max="1000" step="1" aria-label="Izgara kare boyutu (piksel)"> px</label>
       <span class="msg" role="status"></span>
@@ -101,8 +131,12 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
   const tools = el.querySelector<HTMLElement>('.map-tools')!, msg = tools.querySelector<HTMLElement>('.msg')!;
   const fileInput = tools.querySelector<HTMLInputElement>('input[name=map]')!, gridInput = tools.querySelector<HTMLInputElement>('input[name=grid]')!;
   const empty = el.querySelector<HTMLElement>('.map-empty')!;
+  const pickScene = tools.querySelector<HTMLSelectElement>('select[name=scene]')!, liveBtn = tools.querySelector<HTMLButtonElement>('button[name=live]')!;
+  const liveNote = tools.querySelector<HTMLElement>('.live')!, editBtn = tools.querySelector<HTMLButtonElement>('button[name=edit]')!;
+  const editForm = tools.querySelector<HTMLFormElement>('form.edit')!, nameInput = editForm.querySelector<HTMLInputElement>('input[name=name]')!;
 
-  let scene: Scene | undefined, fitted = false, rev = '', disposed = false;
+  let scene: Scene | undefined, live: Scene | undefined, fitted = false, rev = '', disposed = false;
+  const sceneWatchers = new Set<() => void>();
   const tiles = tileCache(table, () => redraw(), () => disposed);
   const view: View = { x: 0, y: 0, scale: 1 };
   const layers: { z: number; draw: (g: CanvasRenderingContext2D, v: View) => void }[] = [];
@@ -174,17 +208,52 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
 
   table.onState(async (s, me) => {
     tools.hidden = me.role !== 'gm';
-    scene = s.scene?.current;
+    const before = `${scene?.id} ${scene?.rev} ${live?.id}`;
+    live = s.scene?.current;
+    // The GM sees the scene they chose to look at; players always the live one.
+    scene = (s.view?.gm && s.scenes?.[s.view.gm.id]) || live;
+    const all = Object.values(s.scenes ?? {});
+    if (!all.length && live) all.push({ ...live, name: live.name ?? 'Sahne 1' });
+    pickScene.replaceChildren(...all.map(o => {
+      const opt = document.createElement('option');
+      opt.value = o.id ?? ''; opt.textContent = (o.name ?? 'Sahne') + (o.id === live?.id ? ' (oyuncular burada)' : '');
+      opt.selected = o.id === scene?.id;
+      return opt;
+    }));
+    tools.querySelector<HTMLElement>('.scenes')!.hidden = !scene;
+    const here = !!scene && scene.id === live?.id;
+    liveBtn.hidden = here; liveNote.classList.toggle('away', !here);
+    liveNote.textContent = here ? 'Oyuncular bu sahneyi görüyor' : `Hazırlanıyor; oyuncular ${live?.name ? `“${live.name}”` : 'başka bir sahne'} görüyor`;
+    editBtn.hidden = !scene?.id;
+    if (document.activeElement !== nameInput) nameInput.value = scene?.name ?? '';
     // An empty table says what to do first.
     empty.hidden = !!scene;
     if (!scene) empty.firstElementChild!.innerHTML = me.role === 'gm'
       ? '<div class="drop"><b>Harita görselini buraya bırak</b><br><span>ya da sol üstteki Harita yükle ile seç. PNG, JPEG ya da WebP; büyük haritalar da olur.</span></div>'
       : '<b>Henüz harita yok</b><span>GM bir harita açınca burada görünecek.</span>';
     if (document.activeElement !== gridInput) gridInput.value = String(scene?.grid ?? 0);
-    if (scene && scene.rev !== rev) { rev = scene.rev; fit(); }
-    tiles.set(s.tiles ?? {});
+    if (scene && `${scene.id} ${scene.rev}` !== rev) { rev = `${scene.id} ${scene.rev}`; fit(); }
+    // Only this scene's tiles (a table from before scenes has tiles without one).
+    tiles.set(Object.fromEntries(Object.entries(s.tiles ?? {}).filter(([, t]) => t.scene === scene?.id)));
     redraw();
+    if (before !== `${scene?.id} ${scene?.rev} ${live?.id}`) for (const cb of sceneWatchers) try { cb(); } catch (e) { console.error(e); }
   });
+
+  // Scenes (GM): choose one to prepare, show it to the players, add, rename, delete.
+  const run = async (name: string, args: unknown) => { const r = await table.command(name, args); msg.textContent = r.ok ? '' : r.error ?? ''; return r.ok; };
+  pickScene.onchange = () => void run('view', { id: pickScene.value });
+  liveBtn.onclick = () => void run('goLive', { id: scene?.id });
+  tools.querySelector<HTMLButtonElement>('button[name=add]')!.onclick = () => void run('addScene', {});
+  const openEdit = (open: boolean) => { editForm.hidden = !open; editBtn.setAttribute('aria-expanded', String(open)); if (open) { nameInput.value = scene?.name ?? ''; nameInput.focus(); } };
+  editBtn.onclick = () => openEdit(editBtn.getAttribute('aria-expanded') !== 'true');
+  editForm.querySelector<HTMLButtonElement>('button[name=close]')!.onclick = () => openEdit(false);
+  editForm.onsubmit = async e => { e.preventDefault(); if (await run('renameScene', { id: scene?.id, name: nameInput.value })) openEdit(false); };
+  editForm.querySelector<HTMLButtonElement>('button[name=remove]')!.onclick = async () => {
+    if (!scene?.id) return;
+    if (scene.id === live?.id) { msg.textContent = 'Oyuncuların gördüğü sahne silinemez; önce başka bir sahneye geç'; return; }
+    if (!window.confirm(`“${scene.name}” sahnesi, haritası ve içindeki tokenlarla silinsin mi?`)) return;
+    if (await run('removeScene', { id: scene.id })) openEdit(false);
+  };
 
   // GM tools: choose a file, or drop one on the map.
   async function upload(f: File) {
@@ -268,6 +337,8 @@ const mount: Mount = (el, table: TableUi<{ scene?: { current?: Scene }; tiles?: 
     redraw,
     center: () => ({ x: view.x + canvas.clientWidth / 2 / view.scale, y: view.y + canvas.clientHeight / 2 / view.scale }),
     scene: () => scene,
+    liveScene: () => live,
+    onScene(cb) { sceneWatchers.add(cb); return () => { sceneWatchers.delete(cb); }; },
     toScreen: (x, y) => { const r = canvas.getBoundingClientRect(); return { x: r.left + (x - view.x) * view.scale, y: r.top + (y - view.y) * view.scale }; },
   };
   return { api, cleanup: () => { disposed = true; cancelAnimationFrame(frame); resize.disconnect(); tiles.set({}); } };

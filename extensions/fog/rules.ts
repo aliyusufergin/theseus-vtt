@@ -4,11 +4,14 @@
 //     except records they own (data.owner === their id): map tiles, tokens, notes...
 //   - map pixels under fog: a tile that is only partly revealed is replaced by a copy with the
 //     fogged cells painted black (made on the server), stored here as a "fogtile".
+// Every scene has its own fog. `fog/state` is the live scene's, which players receive; the fog of a
+// scene the GM is preparing is `prep/<scene id>`, GM only, and becomes `fog/state` when that scene goes live.
 import type { Ctx, Reader, SeenRecord } from '../../src/core/table.ts';
 import type { User } from '../../src/core/types.ts';
-import type { MapTile, Scene } from '../map/rules.ts';
+import { liveScene, viewed, type MapTile, type Scene } from '../map/rules.ts';
 
-export interface FogState { on: boolean; cell: number; cols: number; rows: number; rev: string; bits: string } // bits: base64, 1 bit per cell, 1 = revealed
+/** bits: base64, 1 bit per cell, 1 = revealed. of: the scene this fog belongs to (none on tables from before scenes). */
+export interface FogState { on: boolean; cell: number; cols: number; rows: number; rev: string; bits: string; of?: string }
 /** A masked copy of a map tile; deliberately not x/y, since fog must not hide its own tiles. scale: as on the map tile (overview). */
 export interface FogTile { left: number; top: number; w: number; h: number; asset: string; scale?: number }
 
@@ -33,11 +36,12 @@ const gmOnly = (ctx: Ctx) => (ctx.user.role === 'gm' ? null : { error: 'Bunu sad
 
 /** All fogged. Without a map, an empty grid whose rev matches no map, so the first map's tiles stay hidden too. */
 function fresh(scene: Scene | undefined, on: boolean): FogState {
-  if (!scene) return { on, cell: 50, cols: 0, rows: 0, rev: '', bits: '' };
+  const of = scene?.id ? { of: scene.id } : {};
+  if (!scene || !scene.width) return { on, cell: 50, cols: 0, rows: 0, rev: scene?.rev ?? '', bits: '', ...of };
   // Cells follow the grid, but never more than ~300k of them, so the state stays a small record.
   const cell = Math.max(scene.grid || 50, Math.ceil(Math.sqrt((scene.width * scene.height) / 300000)));
   const cols = Math.ceil(scene.width / cell), rows = Math.ceil(scene.height / cell);
-  return { on, cell, cols, rows, rev: scene.rev, bits: Buffer.alloc(Math.ceil((cols * rows) / 8)).toString('base64') };
+  return { on, cell, cols, rows, rev: scene.rev, bits: Buffer.alloc(Math.ceil((cols * rows) / 8)).toString('base64'), ...of };
 }
 
 /** Set cells in a map-pixel rectangle (or all) to revealed/hidden. Returns the new state. */
@@ -55,7 +59,8 @@ function paint(f: FogState, show: boolean, rect?: { x: number; y: number; w: num
 
 /** Bring the masked tiles in line with the fog (only tiles touching `area`, if given). */
 async function syncTiles(ctx: Ctx, f: FogState | undefined, area?: { x: number; y: number; w: number; h: number }) {
-  const tiles = ctx.ext('map').list('tiles') as { id: string; data: MapTile }[];
+  const live = liveScene(ctx.ext('map'));
+  const tiles = (ctx.ext('map').list('tiles') as { id: string; data: MapTile }[]).filter(t => t.data.scene === live);
   const ids = new Set(tiles.map(t => t.id));
   for (const { id } of ctx.list('fogtiles')) if (!ids.has(id)) ctx.del('fogtiles', id);
   const masks: Promise<() => void>[] = []; // made in parallel, written in tile order
@@ -83,10 +88,28 @@ async function syncTiles(ctx: Ctx, f: FogState | undefined, area?: { x: number; 
 }
 
 const state = (ctx: Ctx) => ctx.get('fog', 'state') as FogState | undefined;
-const scene = (ctx: Ctx) => ctx.ext('map').get('scene', 'current') as Scene | undefined;
+const liveMap = (ctx: Ctx) => ctx.ext('map').get('scene', 'current') as Scene | undefined;
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : NaN);
+/** Is this scene the live one? (On a table from before scenes there is only the live one.) */
+const isLive = (ctx: Ctx, s: Scene | undefined) => !s?.id || s.id === liveScene(ctx.ext('map'));
+
+/** The fog of a scene: the live one's, or the one kept for a scene being prepared. */
+function fogOf(ctx: Ctx, s: Scene | undefined): FogState | undefined {
+  return isLive(ctx, s) ? state(ctx) : ctx.get('prep', s!.id!) as FogState | undefined;
+}
+
+/** Write the live scene's fog and bring the masked tiles in line. */
+async function save0(ctx: Ctx, f: FogState) { ctx.put('fog', 'state', f); await syncTiles(ctx, f); }
 
 async function save(ctx: Ctx, f: FogState, area?: { x: number; y: number; w: number; h: number }) {
+  const s = viewed(ctx.ext('map'));
+  if (!isLive(ctx, s)) {
+    ctx.put('prep', s!.id!, f, { visibleTo: [] }); // players see nothing of it until it is live
+    // The first fog at the table, in a scene being prepared: the live scene gets its own, off, so it stays unfogged when it comes back.
+    const l = liveMap(ctx);
+    if (!state(ctx) && l?.id) ctx.put('fog', 'state', fresh(l, false));
+    return;
+  }
   ctx.put('fog', 'state', f);
   await syncTiles(ctx, f, area);
 }
@@ -95,12 +118,12 @@ export default {
   commands: {
     async enable(ctx: Ctx, a: { on?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
-      const s = scene(ctx), old = state(ctx);
+      const s = viewed(ctx.ext('map')), old = fogOf(ctx, s);
       await save(ctx, old && old.rev === (s?.rev ?? '') ? { ...old, on: !!a?.on } : fresh(s, !!a?.on));
     },
     async reveal(ctx: Ctx, a: { x?: number; y?: number; w?: number; h?: number; show?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
-      const f = state(ctx);
+      const f = fogOf(ctx, viewed(ctx.ext('map')));
       if (!f) return { error: 'Önce sisi aç' };
       const rect = { x: num(a?.x), y: num(a?.y), w: num(a?.w), h: num(a?.h) };
       if (Object.values(rect).some(Number.isNaN) || rect.w <= 0 || rect.h <= 0) return { error: 'Geçersiz alan' };
@@ -111,20 +134,44 @@ export default {
     },
     async all(ctx: Ctx, a: { show?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
-      const f = state(ctx);
+      const f = fogOf(ctx, viewed(ctx.ext('map')));
       if (!f) return { error: 'Önce sisi aç' };
       await save(ctx, paint(f, !!a?.show));
     },
   },
 
-  /** A new map: start over fully fogged (fog stays on if it was). New tiles: re-mask. */
+  /**
+   * Another scene went live: its fog (prepared, or fully fogged if fog is on) becomes the players' fog,
+   * and the old scene's fog is kept for when it comes back. A new map in a scene: its fog starts over,
+   * fully fogged (fog stays on if it was). New tiles: re-mask. The GM looks at a scene with no fog yet:
+   * it gets one like the live scene's (on or off), so what the GM sees is what players will get.
+   */
   reactTo: ['map'],
   async react(ctx: Ctx, change: { ext: string; ops: { coll: string }[] }) {
-    if (change.ext !== 'map' || !change.ops.some(o => o.coll === 'tiles' || o.coll === 'scene')) return;
-    const f = state(ctx), s = scene(ctx);
-    if (!f || !s) return;
-    if (f.rev !== s.rev) await save(ctx, fresh(s, f.on)); // the cell size stays as it was when fog started
-    else if (change.ops.some(o => o.coll === 'tiles')) await syncTiles(ctx, f);
+    if (change.ext !== 'map' || !change.ops.some(o => ['tiles', 'scene', 'scenes', 'view'].includes(o.coll))) return;
+    const m = ctx.ext('map'), s = liveMap(ctx);
+    if (!s) return;
+    for (const { id } of ctx.list('prep')) if (!m.get('scenes', id)) ctx.del('prep', id); // its scene was deleted
+    let f = state(ctx);
+    if (s.id && f?.of !== s.id) {
+      // The table's fog from before scenes, or from before any map: it is this first scene's.
+      if (f && !f.of) f = f.rev === s.rev ? { ...f, of: s.id } : fresh(s, f.on);
+      else {
+        if (f?.of && m.get('scenes', f.of)) ctx.put('prep', f.of, f, { visibleTo: [] }); // kept for when it comes back
+        const kept = ctx.get('prep', s.id) as FogState | undefined;
+        if (kept) ctx.del('prep', s.id);
+        // No fog kept for it: the scene was live before fog existed (the GM's view of a scene gives it one, below), so none.
+        f = kept ? (kept.rev === s.rev ? kept : fresh(s, kept.on)) : f && fresh(s, false);
+      }
+      if (f) await save0(ctx, f);
+    } else if (f && f.rev !== s.rev) await save0(ctx, fresh(s, f.on)); // the cell size stays as it was when fog started
+    else if (f && change.ops.some(o => o.coll === 'tiles')) await syncTiles(ctx, f);
+    // The GM looks at a scene with no fog yet: it gets one like the live scene's, so what the GM sees is what players will get.
+    const v = viewed(m);
+    if (f && v?.id && v.id !== s.id) {
+      const p = ctx.get('prep', v.id) as FogState | undefined;
+      if (!p || p.rev !== v.rev) ctx.put('prep', v.id, fresh(v, p?.on ?? f.on), { visibleTo: [] });
+    }
   },
 
   /** Only records with a place on the map can be under fog. */

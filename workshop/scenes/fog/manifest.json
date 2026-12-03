@@ -1,1 +1,0 @@
-{ "name": "fog", "version": "0.2.0-sahne.1", "api": 1, "needs": ["map"], "rules": "rules.ts", "ui": "ui.ts", "title": "Sis" }

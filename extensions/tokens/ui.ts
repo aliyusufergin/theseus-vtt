@@ -31,18 +31,34 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
       </form>
       <div class="err" role="alert"></div>
       <ul></ul>
+      <details class="away" hidden><summary></summary><p class="muted">Getirdiğin token haritanın ortasına konur.</p><button name="players" hidden>Oyuncuların tokenlarını buraya getir</button><ul></ul></details>
     </div>`;
   const form = el.querySelector('form')!, list = el.querySelector('ul')!, err = el.querySelector<HTMLElement>('.err')!;
   const gmOnly = el.querySelector<HTMLElement>('.gm-only')!;
-  let tokens: Record<string, Token> = {};
+  const away = el.querySelector<HTMLDetailsElement>('details.away')!, awayList = away.querySelector('ul')!;
+  let all: Record<string, Token> = {}, tokens: Record<string, Token> = {};
   const dragging = new Map<string, { x: number; y: number; pointer: number; dx: number; dy: number }>(); // local drag preview, until the server agrees
   let map: MapApi | undefined;
   const say = (r: { ok: boolean; error?: string }) => { err.textContent = r.ok ? '' : r.error ?? ''; return r; };
   const canMove = (t: Token) => table.me?.role === 'gm' || t.owner === table.me?.id;
 
-  table.onState((s, me) => {
-    tokens = s.tokens ?? {};
-    gmOnly.hidden = me.role !== 'gm';
+  /** Tokens of the scene on screen (the GM may be preparing another); the rest are listed apart. */
+  function render() {
+    const me = table.me!, here = map?.scene()?.id;
+    tokens = Object.fromEntries(Object.entries(all).filter(([, t]) => !t.scene || !here || t.scene === here));
+    const elsewhere = Object.entries(all).filter(([id]) => !tokens[id]);
+    away.hidden = me.role !== 'gm' || !elsewhere.length;
+    away.querySelector('summary')!.textContent = `Başka sahnelerde (${elsewhere.length})`;
+    away.querySelector<HTMLElement>('button[name=players]')!.hidden = !elsewhere.some(([, t]) => t.owner);
+    awayList.replaceChildren(...elsewhere.sort((a, b) => a[1].name.localeCompare(b[1].name, 'tr')).map(([id, t]) => {
+      const li = document.createElement('li');
+      const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = t.color;
+      const name = document.createElement('span'); name.className = 'name'; name.textContent = t.name;
+      const b = document.createElement('button'); b.textContent = 'buraya getir';
+      b.onclick = () => { const c = map?.center() ?? { x: 0, y: 0 }; void table.command('bring', { id, x: c.x, y: c.y }).then(say); };
+      li.append(dot, name, b);
+      return li;
+    }));
     for (const [id, d] of dragging) if (d.pointer < 0 && tokens[id] && tokens[id].x === d.x && tokens[id].y === d.y) dragging.delete(id);
     if (!Object.keys(tokens).length) list.innerHTML = `<li class="empty">Haritada token yok. ${me.role === 'gm' ? 'Eklediğin token haritanın ortasına konur; sonra sürükleyip yerine taşırsın.' : 'Kendi karakterini ekleyip haritada taşıyabilirsin.'}</li>`;
     else list.replaceChildren(...Object.entries(tokens).sort((a, b) => a[1].name.localeCompare(b[1].name, 'tr')).map(([id, t]) => {
@@ -64,6 +80,15 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
       return li;
     }));
     map?.redraw(Z);
+  }
+  away.querySelector<HTMLButtonElement>('button[name=players]')!.onclick = () => {
+    const c = map?.center() ?? { x: 0, y: 0 };
+    void table.command('bringPlayers', c).then(say);
+  };
+  table.onState((s, me) => {
+    all = s.tokens ?? {};
+    gmOnly.hidden = me.role !== 'gm';
+    render();
   });
 
   form.onsubmit = async e => {
@@ -82,7 +107,9 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
   table.use<MapApi>('map').then(m => {
     if (gone) return; // the panel was removed before the map was ready: draw nothing, catch no taps
     map = m;
-    offLayer = m.addLayer(Z, g => {
+    const offScene = m.onScene(render);
+    render();
+    const offL = m.addLayer(Z, g => {
       for (const [id, t] of Object.entries(tokens)) {
         const { x, y } = pos(id, t), r = t.size / 2;
         g.globalAlpha = t.hidden ? 0.5 : 1;
@@ -98,6 +125,7 @@ const mount: Mount = (el, table: TableUi<{ tokens?: Record<string, Token> }>) =>
         g.globalAlpha = 1;
       }
     });
+    offLayer = () => { offL(); offScene(); };
     offPointer = m.onPointer(10, p => {
       if (p.type === 'down') {
         // Topmost token under the pointer that this user may move.

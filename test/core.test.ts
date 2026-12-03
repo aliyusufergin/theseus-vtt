@@ -24,6 +24,8 @@ async function table(d = dir(), opts = {}) {
   await t.install(dice);
   return t;
 }
+/** Map tiles and fog tiles by their name within the scene (ids carry the scene's id first). */
+const inScene = (recs: unknown) => Object.fromEntries(Object.entries((recs ?? {}) as Record<string, any>).map(([k, v]) => [k.replace(/^.*_/, ''), v]));
 const rolls = (t: Table, u: User) => Object.values((t.projection(u).dice?.rolls ?? {}) as Record<string, any>);
 
 test('public roll reaches everyone; tagged with extension and version in the log', async () => {
@@ -231,7 +233,7 @@ test('fog: a player gets only fully revealed map pieces and tokens; owners keep 
   assert.equal(Object.keys(t.projection(gm).map.tiles).length, 4);
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 300, h: 300 });
   assert.equal(pb().map.tiles, undefined, 'no tile is fully revealed');
-  assert.deepEqual(Object.keys(pb().fog.fogtiles), ['0-0'], 'the partly revealed tile comes masked');
+  assert.deepEqual(Object.keys(inScene(pb().fog.fogtiles)), ['0-0'], 'the partly revealed tile comes masked');
   agree('partly revealed');
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 600 });
   assert.equal(Object.keys(pb().map.tiles).length, 4);
@@ -243,6 +245,66 @@ test('fog: a player gets only fully revealed map pieces and tokens; owners keep 
   const png2 = await sharp({ create: { width: 600, height: 600, channels: 3, background: '#335577' } }).png().toBuffer();
   await t.command(gm, 'map', 'setMap', { asset: (assets.put(png2) as { hash: string }).hash });
   assert.equal(pb().map.tiles, undefined, 'new map starts fogged');
+  t.close();
+});
+
+test('a table from before scenes keeps its map, tokens and fog; its first new scene makes it "Sahne 1" and nothing is lost going back and forth', async () => {
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  const sharp = (await import('sharp')).default;
+  const png = await sharp({ create: { width: 512, height: 512, channels: 3, background: '#7a9a5a' } }).png().toBuffer();
+  const hash = (assets.put(png) as { hash: string }).hash;
+  // The data as v0.2.0's map, tokens and fog left it: no scene ids anywhere.
+  const old = (name: string, body: string) => ext(name, `export default { commands: { old(ctx) { ${body} } } };`);
+  await t.install(old('map', `ctx.put('scene', 'current', { width: 512, height: 512, grid: 50, tile: 512, rev: 'r1' }); ctx.put('tiles', '0-0', { x: 0, y: 0, w: 512, h: 512, asset: '${hash}', rev: 'r1' }); ctx.put('source', 'current', { asset: '${hash}' }, { visibleTo: [] });`));
+  await t.install(old('tokens', `ctx.put('tokens', 't1', { name: 'Ork', color: '#ff0000', x: 100, y: 100, size: 50, owner: null, hidden: false }); ctx.put('tokens', 't2', { name: 'Bora', color: '#00ff00', x: 400, y: 400, size: 50, owner: 'p-bora', hidden: false });`));
+  await t.install(old('fog', `ctx.put('fog', 'state', { on: true, cell: 256, cols: 2, rows: 2, rev: 'r1', bits: Buffer.from([1]).toString('base64') });`));
+  for (const n of ['map', 'tokens', 'fog']) assert.deepEqual(await t.command(gm, n, 'old', {}), { ok: true });
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  const P = (u: User) => t.projection(u) as any;
+  const names = () => Object.values((P(bora).tokens?.tokens ?? {}) as Record<string, any>).map(x => x.name).sort();
+  assert.deepEqual(names(), ['Bora', 'Ork'], 'after the update: the token in the revealed cell, and the own one');
+  assert.ok(P(bora).map.scene.current, 'players still have the map');
+  assert.deepEqual(await t.command(gm, 'map', 'addScene', { name: 'Orman' }), { ok: true });
+  const scenes = Object.values(P(gm).map.scenes as Record<string, any>);
+  const first = scenes.find(s => s.name === 'Sahne 1')!, forest = scenes.find(s => s.name === 'Orman')!;
+  assert.equal(P(bora).map.scene.current.id, first.id, 'players stay on the old map, now Sahne 1');
+  assert.deepEqual(Object.values(P(gm).map.tiles as Record<string, any>).map(x => x.scene), [first.id], 'its tile moved into it');
+  assert.equal(P(gm).map.source[first.id].asset, hash, 'and its full image');
+  assert.equal(P(gm).fog.fog.state.of, first.id, 'its fog stays its own');
+  assert.deepEqual(names(), ['Bora', 'Ork']);
+  assert.deepEqual(await t.command(gm, 'map', 'goLive', { id: forest.id }), { ok: true });
+  assert.deepEqual(names(), [], 'the tokens stay behind, unseen');
+  assert.deepEqual(await t.command(gm, 'map', 'goLive', { id: first.id }), { ok: true });
+  assert.deepEqual(names(), ['Bora', 'Ork'], 'and come back as they were');
+  assert.equal(P(gm).fog.fog.state.bits, Buffer.from([1]).toString('base64'), 'the revealed cell is still revealed');
+  t.close();
+});
+
+test('while a scene goes live and its fog is still being drawn, a player who connects or fetches an image gets the table from before or after, never between', async () => {
+  const d = dir();
+  const { Assets } = await import('../src/core/assets.ts');
+  const assets = new Assets(d);
+  const t = new Table(new Store(d), { assets });
+  for (const n of ['map', 'tokens', 'fog']) await t.install(await readExtension('extensions/' + n));
+  const sharp = (await import('sharp')).default;
+  const put = async (w: number, c: string) => (assets.put(await sharp({ create: { width: w, height: w, channels: 3, background: c } }).png().toBuffer()) as { hash: string }).hash;
+  await t.command(gm, 'map', 'setMap', { asset: await put(600, '#7a9a5a') });
+  await t.command(gm, 'map', 'addScene', { name: 'B' });
+  await t.command(gm, 'map', 'setMap', { asset: await put(3000, '#335577') });
+  await t.command(gm, 'fog', 'enable', { on: true });
+  await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 1000 });
+  await t.command(gm, 'tokens', 'add', { name: 'Pusu', x: 2500, y: 2500 });
+  const b = Object.values(t.projection(gm).map.scenes as Record<string, any>).find(s => s.name === 'B')!;
+  const hashes = Object.values(t.projection(gm).map.tiles as Record<string, any>).filter(x => x.scene === b.id).map(x => x.asset as string);
+  const going = t.command(gm, 'map', 'goLive', { id: b.id });
+  const seen = await t.atRest(() => ({ p: JSON.stringify(t.projection(bora)), fetch: hashes.filter(h => t.seesAsset(bora, h)).length }));
+  await going;
+  assert.ok(!seen.p.includes('Pusu'), 'the token under fog never reaches the player');
+  assert.equal(seen.fetch, hashes.filter(h => t.seesAsset(bora, h)).length, 'the player may fetch exactly the tiles of the finished switch');
+  assert.ok(seen.fetch < hashes.length, 'not the fogged ones');
   t.close();
 });
 
@@ -264,7 +326,7 @@ test('a large map gets an overview; no fogged pixel reaches a player through it,
   await t.command(gm, 'map', 'setGrid', { size: 64 });
   const scene = t.projection(bora).map.scene as Record<string, any>;
   assert.equal(scene.current.overview, 0.25);
-  const all = t.projection(gm).map.tiles as Record<string, any>;
+  const all = inScene(t.projection(gm).map.tiles);
   assert.deepEqual(Object.keys(all).filter(id => id.startsWith('o')).sort(), ['o0-0', 'o1-0']);
   assert.equal(Object.keys(all).length, 12 + 2);
   const pixels = async (hash: string) => { const { data, info } = await sharp(assets.get(hash)!.buf).raw().toBuffer({ resolveWithObject: true }); return { data, ch: info.channels }; };
@@ -272,16 +334,16 @@ test('a large map gets an overview; no fogged pixel reaches a player through it,
   await t.command(gm, 'fog', 'enable', { on: true });
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1024, h: 600 });
   let pb = t.projection(bora);
-  const masked = (pb.fog.fogtiles as Record<string, any>)['o0-0'];
+  const masked = inScene(pb.fog.fogtiles)['o0-0'];
   assert.ok(masked && masked.scale === 0.25, 'the half-revealed overview tile comes masked');
   const m = await pixels(masked.asset);
   let brightest = 0; for (let i = 0; i < m.data.length; i += m.ch) brightest = Math.max(brightest, m.data[i], m.data[i + 1], m.data[i + 2]); // colour, not alpha
   assert.ok(brightest < 10, `the white fogged area must not bleed into the revealed black (brightest ${brightest})`);
-  assert.ok(!(pb.map.tiles as Record<string, any>)['o0-0'] && !(pb.map.tiles as Record<string, any>)['o1-0'], 'no overview tile goes plain');
+  assert.ok(!inScene(pb.map.tiles)['o0-0'] && !inScene(pb.map.tiles)['o1-0'], 'no overview tile goes plain');
 
   await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 2048, h: 600 });
   pb = t.projection(bora);
-  const plain = (pb.map.tiles as Record<string, any>)['o0-0'];
+  const plain = inScene(pb.map.tiles)['o0-0'];
   assert.ok(plain, 'the overview tile is fully revealed now');
   const p = await pixels(plain.asset);
   let reddest = 0; for (let i = 0; i < p.data.length; i += p.ch) reddest = Math.max(reddest, p.data[i] - p.data[i + 1]);
@@ -289,7 +351,7 @@ test('a large map gets an overview; no fogged pixel reaches a player through it,
   // Red revealed next to fogged white, inside the uneven last tile: no white may tint the red.
   await t.command(gm, 'fog', 'reveal', { x: 2048, y: 0, w: 512, h: 600 });
   pb = t.projection(bora);
-  const edge = (pb.fog.fogtiles as Record<string, any>)['o1-0'];
+  const edge = inScene(pb.fog.fogtiles)['o1-0'];
   assert.ok(edge, 'the last overview tile comes masked');
   const e = await pixels(edge.asset);
   let tint = 0; for (let i = 0; i < e.data.length; i += e.ch) tint = Math.max(tint, e.data[i + 1], e.data[i + 2]);
@@ -315,7 +377,7 @@ test('two JPEG maps that differ only under the fog look exactly the same to a pl
     await t.command(gm, 'fog', 'reveal', { x: 0, y: 0, w: 1000, h: 350 });
     const p = t.projection(bora), images: Record<string, Buffer> = {};
     for (const [coll, recs] of [['tiles', p.map.tiles], ['fogtiles', p.fog.fogtiles]] as const) {
-      for (const [id, r] of Object.entries((recs ?? {}) as Record<string, any>)) images[coll + ':' + id] = (await sharp(assets.get(r.asset)!.buf).raw().toBuffer());
+      for (const [id, r] of Object.entries(inScene(recs))) images[coll + ':' + id] = (await sharp(assets.get(r.asset)!.buf).raw().toBuffer());
     }
     t.close();
     return images;

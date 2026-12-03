@@ -27,7 +27,7 @@ The player's phone never receives the fogged rooms, the hidden orc or the GM's h
 - **Desktop app** for Windows, macOS and Linux: the GM opens the table with one click, with no terminal; players on a computer can join from it by pasting a link.
 - **Installable on phones** as an app (a PWA), from the player link.
 - **Built-in extensions:**
-  - a tiled map for large images;
+  - a tiled map for large images, in scenes the GM prepares out of the players' sight and then shows them;
   - tokens: owned by a player, or hidden by the GM;
   - dice, including hidden rolls;
   - chat with whispers;

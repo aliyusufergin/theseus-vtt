@@ -14,9 +14,16 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ### Added
 
+- Scenes. The GM prepares a new scene (map, tokens, fog) while players stay where they are and receive nothing of it, then shows it to them. Tokens and their fog stay in their scene and are as they were when the scene comes back; players' tokens are brought over from the tokens panel. A table from before scenes keeps its map as the first scene. Any extension's record with a `scene` field reaches players only while that scene is live.
+- A command reads back what it has written so far (`ctx.get`, `ctx.list`).
 - Extensions can name their tab with a `title` in `manifest.json`.
 - The table stores sounds (MP3, M4A, AAC, OGG, WAV, FLAC) as well as images, under the same rule: a player gets a file only when something shown to them names it. Exports carry them. The fake table makes one with `t.audio()`.
 - Agent-written extensions in `workshop/`, each from one sentence of the GM's request and checked by its own scenarios: a ruler, pings, GM notes, token marks and health bars, handouts, rounds and an in-game clock with reminders, character sheets, a party inventory, and music with sound effects. They reach a table only as proposals the GM approves. The initiative and spell-area examples got Turkish tab names.
+
+### Fixed
+
+- A player connecting, or fetching an image, while a command's reactions were still running could be served the table between two of its steps (for example a new map before its fog was drawn). New connections and image fetches now wait until the table is between commands.
+- `npm run fuse -- check --json` no longer cuts its output at 64 KB.
 
 ## [0.2.0] - 2026-12-02
 

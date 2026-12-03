@@ -19,6 +19,7 @@ export interface Tok {
   marks: string[];
   hp?: { cur: number; max: number }; // only when shown exactly
   rough?: Rough;                     // only when shown roughly
+  scene?: string;                    // the token's scene: the map shows the copy to players only while it is live
 }
 
 export const DEFAULTS: Condition[] = [
@@ -61,7 +62,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 function publish(ctx: Ctx, id: string, t: Token, change: { marks?: string[]; hp?: Hp | null } = {}) {
   const old = ctx.get('tok', id) as Tok | undefined;
   const h = change.hp === undefined ? (ctx.get('hp', id) as Hp | undefined) : change.hp ?? undefined;
-  const next: Tok = { name: t.name, x: t.x, y: t.y, size: t.size, owner: t.owner, hidden: !!t.hidden, marks: change.marks ?? old?.marks ?? [] };
+  const next: Tok = { name: t.name, x: t.x, y: t.y, size: t.size, owner: t.owner, hidden: !!t.hidden, marks: change.marks ?? old?.marks ?? [], ...(t.scene ? { scene: t.scene } : {}) };
   if (h?.show === 'exact') next.hp = { cur: h.cur, max: h.max };
   if (h?.show === 'rough') next.rough = rough(h.cur, h.max);
   if (!old || !same(old, next)) ctx.put('tok', id, next, { visibleTo: t.hidden ? [] : 'all' });

@@ -283,7 +283,7 @@ await gm.mouse.move(tl.x, tl.y); await gm.mouse.down(); await gm.mouse.move(br.x
 await gm.locator('[data-ext="fog"] button[value=""]').click();
 await until(() => bora.evaluate(() => Object.keys((window as any).theseus.state.fog?.fogtiles ?? {}).length === 1), 'Bora gets the masked tile');
 await new Promise(r => setTimeout(r, 800));
-const source = await gm.evaluate(() => (window as any).theseus.state.map.source.current.asset);
+const source = await gm.evaluate(() => (Object.values((window as any).theseus.state.map.source)[0] as any).asset);
 assert.notEqual(await fetchAs(bora, source), 200, 'Bora fetched the full map');
 assert.ok(!boraFrames.join('\n').includes(source), "the full map's hash reached Bora");
 const sharp = (await import('sharp')).default;

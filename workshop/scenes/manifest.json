@@ -1,1 +1,0 @@
-{ "name": "scenes", "version": "0.1.0", "api": 1, "needs": ["map", "tokens", "fog"], "rules": "rules.ts", "ui": "ui.ts", "title": "Sahneler" }

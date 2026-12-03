@@ -52,9 +52,11 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
   };
   const nameOf = (id: string) => table.users.find(u => u.id === id)?.name ?? (id === table.me?.id ? table.me?.name : '') ?? '';
 
-  table.onState((s, me) => {
-    circles = s.circles ?? {};
-    gmOnly.hidden = me.role !== 'gm';
+  let all: Record<string, Circle> = {};
+  /** Only the circles of the scene on screen (the GM may be preparing another). */
+  function render() {
+    const me = table.me!, here = map?.scene()?.id;
+    circles = Object.fromEntries(Object.entries(all).filter(([, c]) => !c.scene || !here || c.scene === here));
     list.replaceChildren(...Object.entries(circles).map(([id, c]) => {
       const li = document.createElement('li');
       const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = c.color;
@@ -75,6 +77,11 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
       return li;
     }));
     map?.redraw(Z);
+  }
+  table.onState((s, me) => {
+    all = s.circles ?? {};
+    gmOnly.hidden = me.role !== 'gm';
+    render();
   });
 
   form.onsubmit = e => { e.preventDefault(); say({ ok: true }); setPicking(!picking); };
@@ -83,7 +90,9 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
   table.use<MapApi>('map').then(m => {
     if (gone) return; // the panel was removed before the map was ready: draw nothing, catch no taps
     map = m;
-    offLayer = m.addLayer(Z, (g, view) => {
+    const offScene = m.onScene(render);
+    render();
+    const offL = m.addLayer(Z, (g, view) => {
       for (const c of Object.values(circles)) {
         g.globalAlpha = c.hidden ? 0.6 : 1;
         g.beginPath(); g.arc(c.x, c.y, c.r, 0, Math.PI * 2);
@@ -100,6 +109,7 @@ const mount: Mount = (el, table: TableUi<{ circles?: Record<string, Circle> }>) 
         g.globalAlpha = 1;
       }
     });
+    offLayer = () => { offL(); offScene(); };
     offPointer = m.onPointer(PICK_Z, p => {
       if (p.type !== 'down' || !picking) return false;
       setPicking(false);

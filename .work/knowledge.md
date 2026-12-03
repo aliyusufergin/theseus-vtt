@@ -12,7 +12,7 @@
 - **Sistem:** oyun kuralları (D&D 5e, Pathfinder vb.). Çekirdek hiçbir sistemi bilmez.
 
 ## Tuzaklar
-- **Gizli bilgi sunucudan çıkmamalı.** GM'e özel veri, sis ve gizli zarlar sunucuda filtrelenir. Filtre durum, olaylar ve sohbetin hepsine uygulanır. İstemcide hesaplanan sis veri sızdırır.
+- **Gizli bilgi sunucudan çıkmamalı.** GM'e özel veri, sis ve gizli zarlar sunucuda filtrelenir. Filtre durum, olaylar ve sohbetin hepsine uygulanır. İstemcide hesaplanan sis veri sızdırır. Oyuncuya giden görünüm ve görsel izni yalnız komutlar arasında hesaplanır (`Table.atRest`): bir komutun tepkileri sürerken durum yarımdır.
 - **Eklentiler tam yetkili, kutusuz çalışır** (kullanıcının kararı). Gizli bilgi garantisi çekirdek ve yerleşik eklentiler içindir; yine de eklentiler veriyi `ctx` API'siyle yazar, yoksa görünürlük filtresi, olay kaydı ve geri alma çalışmaz.
 - **Yerleşik özellikler sadece public API'yi kullanır.** İç kod API olarak açılmaz (Foundry'nin kırılma sorunu).
 - **Kalıcı veriyi değiştiren her şema değişikliği bir migration ile gelir.** Kod ve şema birlikte sürümlenir.

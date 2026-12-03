@@ -4,7 +4,9 @@ import type { Mount, TableUi } from '../../src/core/ui-api.ts';
 import { tileCache, type MapApi } from '../map/ui.ts';
 import type { FogState, FogTile } from './rules.ts';
 
-const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?: Record<string, FogTile> }>) => {
+type FogData = { fog?: { state?: FogState }; prep?: Record<string, FogState>; fogtiles?: Record<string, FogTile> };
+
+const mount: Mount = (el, table: TableUi<FogData>) => {
   el.innerHTML = `
     <style>
       .fog { display: grid; gap: .8rem; }
@@ -28,18 +30,23 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
     </div>`;
   const on = el.querySelector<HTMLInputElement>('input[name=on]')!, err = el.querySelector<HTMLElement>('.err')!;
   const toolButtons = [...el.querySelectorAll<HTMLButtonElement>('button[name=tool]')];
-  let fog: FogState | undefined, tool = '', map: MapApi | undefined, disposed = false;
+  let st: FogData = {}, fog: FogState | undefined, tool = '', map: MapApi | undefined, disposed = false;
   let drag: { x0: number; y0: number; x1: number; y1: number; id: number } | undefined;
   const masked = tileCache(table, () => map?.redraw(), () => disposed);
   const say = (r: { ok: boolean; error?: string }) => { err.textContent = r.ok ? '' : r.error ?? ''; };
 
   table.onState((s, me) => {
     el.style.display = me.role === 'gm' ? '' : 'none';
-    fog = s.fog?.state;
-    on.checked = !!fog?.on;
+    st = s; pickFog();
     masked.set(Object.fromEntries(Object.entries(s.fogtiles ?? {}).map(([id, t]) => [id, { x: t.left, y: t.top, w: t.w, h: t.h, asset: t.asset, rev: '', scale: t.scale }])));
     map?.redraw();
   });
+  /** The fog of the scene on screen: the live one's, or (GM, preparing another scene) that scene's. */
+  function pickFog() {
+    const here = map?.scene()?.id, live = st.fog?.state;
+    fog = here && live?.of && live.of !== here ? st.prep?.[here] : live;
+    on.checked = !!fog?.on;
+  }
   on.onchange = () => table.command('enable', { on: on.checked }).then(say);
   const tip = el.querySelector<HTMLElement>('.tip')!;
   const tips: Record<string, string> = { '': 'Haritada sürükleyince tokenları taşır, haritayı kaydırırsın.', show: 'Haritada sürükleyerek bir alanı oyunculara aç.', hide: 'Haritada sürükleyerek bir alanı yeniden sisle kapat.' };
@@ -52,6 +59,8 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
   let offLayer = () => {}, offPointer = () => {};
   table.use<MapApi>('map').then(m => {
     map = m;
+    const offScene = m.onScene(() => { pickFog(); m.redraw(); });
+    pickFog();
     // Below tokens (z 10): a player's own token stays visible even inside fog.
     offLayer = m.addLayer(5, (g, view) => {
       const gm = table.me?.role === 'gm';
@@ -75,7 +84,7 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
       }
     });
     // Above tokens, so the GM's reveal tool works anywhere; only active while a tool is chosen.
-    offPointer = m.onPointer(20, p => {
+    const offP = m.onPointer(20, p => {
       if (p.type === 'down') {
         if (!tool || table.me?.role !== 'gm') return false;
         drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, id: p.id };
@@ -90,6 +99,7 @@ const mount: Mount = (el, table: TableUi<{ fog?: { state?: FogState }; fogtiles?
       }
       m.redraw();
     });
+    offPointer = () => { offP(); offScene(); };
   });
   return () => { disposed = true; offLayer(); offPointer(); masked.set({}); };
 };

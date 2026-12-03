@@ -160,7 +160,9 @@ const mount: Mount = (el, table: TableUi<State>) => {
     offLayer = m.addLayer(Z, (g, view) => {
       const byId = new Map(conds.map(c => [c.id, c]));
       const px = 1 / view.scale; // one screen pixel
+      const here = m.scene()?.id;
       for (const [id, t] of Object.entries(toks)) {
+        if (t.scene && here && t.scene !== here) continue; // a token in another scene
         const r = t.size / 2;
         g.globalAlpha = t.hidden ? 0.5 : 1;
         // Health bar above the token: exact if this user may see it, else the rough level.
@@ -195,7 +197,8 @@ const mount: Mount = (el, table: TableUi<State>) => {
     // A tap on a token selects it here; the tap still goes on to the tokens (dragging).
     offPointer = m.onPointer(Z, p => {
       if (p.type !== 'down') return false;
-      const hit = Object.entries(toks).reverse().find(([, t]) => mine(t) && Math.hypot(p.x - t.x, p.y - t.y) <= t.size / 2);
+      const here = m.scene()?.id;
+      const hit = Object.entries(toks).reverse().find(([, t]) => mine(t) && (!t.scene || !here || t.scene === here) && Math.hypot(p.x - t.x, p.y - t.y) <= t.size / 2);
       if (hit && hit[0] !== selected) { selected = hit[0]; say({ ok: true }); render(); m.redraw(Z); }
       return false;
     });

@@ -3,10 +3,11 @@
 // drawer or the GM may remove it. x, y is the circle's centre, so fog hides a circle whose
 // centre is under fog (the drawer always sees their own: data.owner).
 import type { Ctx } from '../../src/core/table.ts';
-import type { Scene } from '../../extensions/map/rules.ts';
+import { liveScene, sceneFor, viewed } from '../../extensions/map/rules.ts';
 
 /** x, y: centre in map pixels; r: radius in map pixels; squares: the radius as entered (grid squares). */
-export interface Circle { x: number; y: number; r: number; squares: number; label: string; color: string; owner: string; hidden: boolean }
+/** scene: the scene it was drawn in; players see it only while that scene is live. */
+export interface Circle { x: number; y: number; r: number; squares: number; label: string; color: string; owner: string; hidden: boolean; scene?: string }
 
 /** Pixels per square when the map has no grid. */
 export const DEFAULT_GRID = 50;
@@ -16,7 +17,8 @@ const vis = (c: Circle) => (c.hidden ? [] : 'all') as 'all' | string[];
 /** A circle the player may not see answers like a missing one, so errors reveal nothing. */
 const find = (ctx: Ctx, id: unknown) => {
   const c = ctx.get('circles', String(id)) as Circle | undefined;
-  return c && (!c.hidden || ctx.user.role === 'gm') ? c : undefined;
+  if (!c || ctx.user.role === 'gm') return c;
+  return c.hidden || (c.scene && c.scene !== liveScene(ctx.ext('map'))) ? undefined : c; // hidden, or in a scene players are not in
 };
 
 const MAX_PER_PLAYER = 50;
@@ -27,8 +29,8 @@ export default {
       const x = num(a?.x), y = num(a?.y), squares = num(a?.squares);
       if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 1e5 || Math.abs(y) > 1e5) return { error: 'Haritada geçerli bir nokta seç' };
       if (!Number.isFinite(squares) || squares <= 0 || squares > 200) return { error: 'Yarıçap 0\'dan büyük, en çok 200 kare olmalı' };
-      const scene = ctx.ext('map').get('scene', 'current') as Scene | undefined;
-      const grid = scene?.grid || DEFAULT_GRID;
+      const m = ctx.ext('map'), scene = sceneFor(ctx);
+      const grid = (ctx.user.role === 'gm' ? viewed(m) : (m.get('scene', 'current') as { grid?: number } | undefined))?.grid || DEFAULT_GRID;
       const gm = ctx.user.role === 'gm';
       // A player tapping again and again must not fill the map (and everyone's screen).
       if (!gm && ctx.list('circles').filter(r => (r.data as Circle).owner === ctx.user.id).length >= MAX_PER_PLAYER) return { error: `En çok ${MAX_PER_PLAYER} daire çizebilirsin; önce birini sil` };
@@ -38,6 +40,7 @@ export default {
         color: COLOR.test(String(a?.color)) ? String(a.color) : '#f97316',
         owner: ctx.user.id,
         hidden: gm && !!a?.hidden,
+        ...(scene ? { scene } : {}),
       };
       ctx.put('circles', ctx.newId(), c, { visibleTo: vis(c) });
     },

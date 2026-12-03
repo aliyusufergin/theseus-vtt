@@ -93,6 +93,11 @@ Bu linklerle ilgili bilinmesi gerekenler:
 - **Harita (GM):**
   - Görseli boş haritanın üstüne bırak ya da sol üstteki **Harita yükle** ile seç; istersen ızgara boyutunu gir.
   - Haritayı fareyle ya da tek parmakla kaydır, tekerlek ya da iki parmakla yakınlaştır.
+- **Sahneler (GM):**
+  - Haritanın üstündeki **Yeni sahne** ile boş bir sahne açılır; oyuncular o sırada gördükleri sahnede kalır. Haritasını, tokenlarını ve sisini rahatça hazırla: oyunculara hazırlanan sahneden hiçbir şey gitmez.
+  - Hazır olunca **Oyunculara göster**. Eski sahnenin tokenları, açılan sisi ve tokenlara bağlı her şey (can, işaret, not) yerinde kalır; o sahneye dönünce bıraktığın gibi bulursun.
+  - Sahneler arasında açılır listeden geçersin. **Düzenle** ile adını değiştirir ya da sahneyi silersin (oyuncuların gördüğü sahne silinmez).
+  - Oyuncuların tokenları eski sahnede kalır. Tokenlar sekmesindeki **Başka sahnelerde** bölümünden tek tek ya da **Oyuncuların tokenlarını buraya getir** ile hepsini getir.
 - **Sis (GM):**
   - Haritadan önce açabilirsin; açıkken yüklenen harita sisli başlar.
   - Alan açmak ya da kapatmak için **Alan aç** / **Alan kapat**'ı seç ve haritada sürükle. Token taşımaya ve kaydırmaya dönmek için **Taşı**'yı seç.
