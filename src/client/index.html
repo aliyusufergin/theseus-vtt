@@ -85,7 +85,11 @@
   #notices, #proposals, #installs, #fusions { padding: .5rem 1rem; display: grid; gap: .5rem; }
   #notices:empty, #proposals:empty, #installs:empty, #fusions:empty { display: none; }
   #notices > div { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .5rem .8rem; border-radius: var(--radius); background: color-mix(in srgb, var(--danger) 18%, var(--chrome)); border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent); }
-  #installs { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; font-size: .9rem; border-bottom: 1px solid var(--line); }
+  #installs { font-size: .9rem; border-bottom: 1px solid var(--line); padding-block: .25rem; }
+  #installs summary { cursor: pointer; color: var(--muted); min-height: 32px; display: flex; align-items: center; }
+  #installs details[open] { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+  #installs details[open] summary { flex-basis: 100%; }
+  #notices > div > .close { margin-left: auto; min-height: 32px; padding: 0 .7rem; }
   .fused { background: color-mix(in srgb, var(--warn) 18%, var(--chrome)); border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent); padding: .5rem .8rem; border-radius: var(--radius); display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
   #proposals { max-height: 60vh; overflow: auto; }
   .proposal { border: 1px solid var(--accent); border-radius: 10px; padding: .8rem 1rem; background: var(--surface); }

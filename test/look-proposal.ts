@@ -23,6 +23,6 @@ for (const [name, ctx] of [['gm-desktop', {}], ['gm-phone', devices['Pixel 7']]]
 const gm = await (await browser.newContext()).newPage();
 await gm.goto(`http://127.0.0.1:${srv.port}/#gm=${srv.ids.gmKey}`);
 await gm.locator('.proposal button', { hasText: 'Kur' }).click();
-await gm.waitForSelector('#installs button');
+await gm.waitForSelector('#installs summary');
 await gm.screenshot({ path: join(out, 'installed-gm-desktop.png') });
 await browser.close(); await srv.close();

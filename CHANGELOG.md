@@ -22,6 +22,7 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 
 ### Fixed
 
+- Approving several proposals one after another no longer asks for each one twice: a proposal whose scenarios still hold on the changed table goes in; only one that no longer holds asks the GM to look again. Notices can be closed and the same one is not stacked; the list of agent-installed extensions is folded.
 - A player connecting, or fetching an image, while a command's reactions were still running could be served the table between two of its steps (for example a new map before its fog was drawn). New connections and image fetches now wait until the table is between commands.
 - `npm run fuse -- check --json` no longer cuts its output at 64 KB.
 

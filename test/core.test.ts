@@ -620,6 +620,41 @@ test('proposal: GM key required; scenarios rerun on the server; GM approves; sta
   await srv.close();
 });
 
+test('proposals approved one after another: each goes in with one click while its scenarios still hold; one that a later install breaks asks again', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { WebSocket } = await import('ws');
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir(), extDir: 'extensions', clientDir: 'dist/client' });
+  const post = (body: unknown) => fetch(`http://127.0.0.1:${srv.port}/proposals`, { method: 'POST', headers: { authorization: 'Bearer ' + srv.ids.gmKey }, body: JSON.stringify(body) }).then(r => r.json());
+  const plain = (name: string) => ({ manifest: { name, version: '0.1.0', api: 1 }, rules: `export default { commands: { hi(ctx) { ctx.put('x', 'y', { n: 1 }); } } }` });
+  const check = (name: string, needs?: string) => ({ ext: name, code: `export default [{ name: '${name}', async run(t) { await t.ok(t.gm, '${name}', 'hi', {}); ${needs ? `if (t.list('${needs}', 'x').length) throw new Error('bozuldu');` : ''} } }]` });
+  const a = await post({ sources: [plain('aa')], scenarios: [check('aa')] });
+  const b = await post({ sources: [plain('bb')], scenarios: [check('bb')] });
+  // cc's scenario fails once dd is on the table (dd writes on every command of cc's: a reaction).
+  const c = await post({ sources: [plain('cc')], scenarios: [check('cc', 'dd')] });
+  const dd = { manifest: { name: 'dd', version: '0.1.0', api: 1 }, rules: `export default { reactTo: ['cc'], react(ctx) { ctx.put('x', 'y', { n: 1 }); } }` };
+  const d = await post({ sources: [dd], scenarios: [{ ext: 'dd', code: `export default [{ name: 'dd', run() {} }]` }] });
+  const gm = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
+  const inbox: any[] = [];
+  gm.on('message', m => inbox.push(JSON.parse(String(m))));
+  await new Promise(r => gm.on('open', r));
+  gm.send(JSON.stringify({ t: 'hello', gmKey: srv.ids.gmKey }));
+  const approve = async (id: string) => {
+    gm.send(JSON.stringify({ t: 'proposal', id, action: 'approve' }));
+    for (let i = 0; i < 300; i++) { const k = inbox.findIndex(m => m.t === 'proposal-result' && m.id === id); if (k >= 0) return inbox.splice(k, 1)[0]; await new Promise(r => setTimeout(r, 20)); }
+    throw new Error('timeout');
+  };
+  assert.equal((await approve(a.id)).ok, true);
+  assert.equal((await approve(b.id)).ok, true, 'the table changed, but b still holds: no second click');
+  assert.equal((await approve(d.id)).ok, true);
+  const r = await approve(c.id);
+  assert.equal(r.ok, false, 'c no longer holds with dd installed');
+  assert.match(r.error, /artık tutmuyor/);
+  const running = srv.table.statuses().filter(s => s.status === 'running').map(s => s.name);
+  for (const n of ['aa', 'bb', 'dd']) assert.ok(running.includes(n), n);
+  assert.ok(!running.includes('cc'));
+  gm.close(); await srv.close();
+});
+
 test('proposal scenarios run apart from the live table: no shared module state, a hang does not freeze it, bad files in data/extensions do not stop it', async () => {
   const { startServer } = await import('../src/server/server.ts');
   const d = dir();

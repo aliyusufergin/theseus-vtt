@@ -176,8 +176,13 @@ function showLinks(l: { join: string; bases?: string[]; tunnel?: TunnelState }) 
 }
 
 function notice(s: { name: string; reason?: string }) {
+  const text = `"${s.name}" eklentisi: ${s.reason ?? ''}`;
+  for (const old of $('notices').children) if ((old as HTMLElement).dataset.text === text) old.remove(); // the same news once
   const d = document.createElement('div');
-  d.textContent = `"${s.name}" eklentisi: ${s.reason ?? ''}`;
+  d.dataset.text = text;
+  const close = document.createElement('button'); close.className = 'close'; close.textContent = '×'; close.setAttribute('aria-label', 'Kapat');
+  close.onclick = () => d.remove();
+  d.append(text);
   // Installed through a proposal: it can be undone from right here.
   const i = [...installs].reverse().find(i => i.exts.some(e => e.name === s.name));
   if (i) {
@@ -185,6 +190,7 @@ function notice(s: { name: string; reason?: string }) {
     b.onclick = () => ws?.send(JSON.stringify({ t: 'proposal', id: i.id, action: 'loss' }));
     d.append(' ', b);
   }
+  d.append(close);
   $('notices').append(d);
 }
 
@@ -306,8 +312,12 @@ function showInstalls(list: { id: string; at: number; exts: Ext[] }[]) {
   installs = list;
   const box = $('installs');
   if (!list.length) { box.replaceChildren(); return; }
-  const title = document.createElement('span'); title.textContent = 'Ajanla kurulanlar:';
-  box.replaceChildren(title, ...list.map(i => {
+  // Folded away: it is for undoing, not for every moment of play.
+  const fold = document.createElement('details'), title = document.createElement('summary');
+  title.textContent = `Ajanla kurulanlar (${list.reduce((n, i) => n + i.exts.length, 0)})`;
+  fold.open = box.querySelector('details')?.open ?? false;
+  box.replaceChildren(fold);
+  fold.append(title, ...list.map(i => {
     const el = document.createElement('span'); el.className = 'install';
     const b = document.createElement('button'); b.textContent = 'Geri al';
     b.onclick = () => ws?.send(JSON.stringify({ t: 'proposal', id: i.id, action: 'loss' }));

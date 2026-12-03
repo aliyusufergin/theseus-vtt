@@ -147,12 +147,16 @@ export class Proposals {
     const x = this.pending.get(id);
     if (!x) return { ok: false, error: 'Bu öneri artık yok' };
     if (x.p.base !== this.base()) {
-      // Something else was installed since: what the GM read no longer describes this install.
+      // Something else was installed since: rerun. If every scenario still holds, what the GM approved
+      // still holds, so it goes in (several proposals approved one after another need no second click).
+      // If one now fails, the GM must look again.
       const results = await this.run(x.body);
       if ('error' in results) return { ok: false, error: results.error };
       x.p.results = results; x.p.base = this.base();
-      this.onChange?.();
-      return { ok: false, error: 'Masadaki eklentiler değişti; senaryolar yeniden denendi. Sonuçlara tekrar bakıp yeniden onayla.' };
+      if (results.some(r => !r.ok)) {
+        this.onChange?.();
+        return { ok: false, error: 'Masadaki eklentiler değişti ve bu önerinin bir senaryosu artık tutmuyor. Sonuçlara tekrar bakıp karar ver.' };
+      }
     }
     // The checkpoint first, then all files: a failed write leaves nothing half-installed, and the proposal stays.
     const seq = await this.table.mark();
