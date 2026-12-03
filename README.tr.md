@@ -92,6 +92,7 @@ Bu linklerle ilgili bilinmesi gerekenler:
 - **Ekran:** ortada harita, sağda sekmeler (Sohbet, Zar, Tokenlar, GM'de Sis). Görmediğin sekmede yeni bir şey olunca sekmenin yanında nokta çıkar. Üstte masadakiler durur; bağlı olmayanlar soluk görünür. Telefonda sekmeler altta; bir sekmeye basınca panel haritanın üstünde açılır, **Harita** sekmesi kapatır.
 - **Harita (GM):**
   - Görseli boş haritanın üstüne bırak ya da sol üstteki **Harita yükle** ile seç; istersen ızgara boyutunu gir.
+  - Haritanın kendi ızgarası varsa **Haritada hizala**'ya bas ve haritada birkaç kareyi (ör. 3 × 3) köşeden köşeye sürükle: masanın ızgarası, cetvel ve sis kareleri haritanınkine oturur. Masanın çizgilerini istemezsen **çizgiler**'i kapat; kareler yine sayılır.
   - Haritayı fareyle ya da tek parmakla kaydır, tekerlek ya da iki parmakla yakınlaştır.
 - **Sahneler (GM):**
   - Haritanın üstündeki **Yeni sahne** ile boş bir sahne açılır; oyuncular o sırada gördükleri sahnede kalır. Haritasını, tokenlarını ve sisini rahatça hazırla: oyunculara hazırlanan sahneden hiçbir şey gitmez.

@@ -1,7 +1,7 @@
 // The board: a pannable, zoomable canvas showing the map. Other extensions draw on it through
 // layers and receive pointer input through handlers (see MapApi). Draws only when something changed.
 import type { Mount, TableUi } from '../../src/core/ui-api.ts';
-import type { MapTile, Scene } from './rules.ts';
+import { gridOrigin, type MapTile, type Scene } from './rules.ts';
 
 export interface View { x: number; y: number; scale: number } // world point at the canvas's top-left, and pixels per world unit
 export interface PointerInfo { type: 'down' | 'move' | 'up'; x: number; y: number; id: number }
@@ -100,6 +100,10 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
       .map-tools .edit { display: flex; flex-wrap: wrap; gap: .4rem; flex-basis: 100%; }
       .map-tools .edit[hidden] { display: none; }
       .map-tools .edit input { flex: 1; min-width: 8rem; }
+      .map-align { position: absolute; left: 50%; bottom: .8rem; transform: translateX(-50%); width: min(36rem, calc(100% - 1.2rem)); display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; padding: .6rem .8rem; border-radius: 10px; background: color-mix(in srgb, var(--chrome, #1b2433) 94%, transparent); border: 1px solid var(--accent, #36f); }
+      .map-align[hidden] { display: none; }
+      .map-align input { width: 4.2rem; }
+      .map-align p { margin: 0; flex: 1 1 14rem; }
       .map-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 1.5rem; text-align: center; pointer-events: none; }
       .map-empty > div { max-width: 26rem; display: grid; gap: .6rem; justify-items: center; }
       .map-empty b { font-size: 1.25rem; }
@@ -109,6 +113,10 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
     </style>
     <canvas style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block"></canvas>
     <div class="map-empty" hidden><div></div></div>
+    <div class="map-align" hidden>
+      <p>Haritanın kendi ızgarasında <input type="number" name="across" min="1" max="20" value="3" aria-label="Kaç kare"> × aynı sayıda kareyi bir köşeden karşı köşeye sürükle. Ne kadar çok kare, o kadar doğru; yakınlaştırmak da yardım eder. Pembe çizgiler oturana kadar yeniden sürükleyebilirsin.</p>
+      <button name="alignDone" class="primary">Bitti</button>
+    </div>
     <div class="map-tools" hidden>
       <span class="scenes">
         <select name="scene" aria-label="Sahne"></select>
@@ -124,7 +132,9 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
         <button type="button" name="close">Kapat</button>
       </form>
       <label class="file">Harita yükle<input type="file" name="map" accept="image/png,image/jpeg,image/webp"></label>
-      <label class="grid">Izgara <input type="number" name="grid" min="0" max="1000" step="1" aria-label="Izgara kare boyutu (piksel)"> px</label>
+      <label class="grid">Izgara <input type="number" name="grid" min="0" max="1000" step="0.01" aria-label="Izgara kare boyutu (piksel)"> px</label>
+      <label class="grid"><input type="checkbox" name="gridShow"> çizgiler</label>
+      <button name="align" aria-pressed="false">Haritada hizala</button>
       <span class="msg" role="status"></span>
     </div>`;
   const canvas = el.querySelector('canvas')!, g = canvas.getContext('2d')!;
@@ -136,6 +146,8 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
   const editForm = tools.querySelector<HTMLFormElement>('form.edit')!, nameInput = editForm.querySelector<HTMLInputElement>('input[name=name]')!;
 
   let scene: Scene | undefined, live: Scene | undefined, fitted = false, rev = '', disposed = false;
+  let aligning = false;
+  const gridShow = tools.querySelector<HTMLInputElement>('input[name=gridShow]')!;
   const sceneWatchers = new Set<() => void>();
   const tiles = tileCache(table, () => redraw(), () => disposed);
   const view: View = { x: 0, y: 0, scale: 1 };
@@ -179,15 +191,14 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
   }
 
   // The grid sits above fog (z 5) and below tokens (z 10).
+  // While aligning, the GM's lines show even if hidden, so the GM sees them meet the image's.
   const gridLayer = (g: CanvasRenderingContext2D) => {
-    if (scene) {
-      if (scene.grid > 0) {
-        g.beginPath();
-        for (let x = 0; x <= scene.width; x += scene.grid) { g.moveTo(x, 0); g.lineTo(x, scene.height); }
-        for (let y = 0; y <= scene.height; y += scene.grid) { g.moveTo(0, y); g.lineTo(scene.width, y); }
-        g.strokeStyle = 'rgba(128,128,128,.45)'; g.lineWidth = 1 / view.scale; g.stroke();
-      }
-    }
+    if (!scene || !(scene.grid > 0) || (scene.gridHidden && !aligning)) return;
+    const o = gridOrigin(scene), step = scene.grid;
+    g.beginPath();
+    for (let x = o.x; x <= scene.width; x += step) { g.moveTo(x, 0); g.lineTo(x, scene.height); }
+    for (let y = o.y; y <= scene.height; y += step) { g.moveTo(0, y); g.lineTo(scene.width, y); }
+    g.strokeStyle = aligning ? 'rgba(255,80,200,.9)' : 'rgba(128,128,128,.45)'; g.lineWidth = (aligning ? 2 : 1) / view.scale; g.stroke();
   };
 
   function fit() {
@@ -216,7 +227,7 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
     if (!all.length && live) all.push({ ...live, name: live.name ?? 'Sahne 1' });
     pickScene.replaceChildren(...all.map(o => {
       const opt = document.createElement('option');
-      opt.value = o.id ?? ''; opt.textContent = (o.name ?? 'Sahne') + (o.id === live?.id ? ' (oyuncular burada)' : '');
+      opt.value = o.id ?? ''; opt.textContent = (o.name ?? 'Sahne') + (o.id === live?.id ? ' (oyuncularda)' : '');
       opt.selected = o.id === scene?.id;
       return opt;
     }));
@@ -232,6 +243,7 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
       ? '<div class="drop"><b>Harita görselini buraya bırak</b><br><span>ya da sol üstteki Harita yükle ile seç. PNG, JPEG ya da WebP; büyük haritalar da olur.</span></div>'
       : '<b>Henüz harita yok</b><span>GM bir harita açınca burada görünecek.</span>';
     if (document.activeElement !== gridInput) gridInput.value = String(scene?.grid ?? 0);
+    gridShow.checked = !scene?.gridHidden;
     if (scene && `${scene.id} ${scene.rev}` !== rev) { rev = `${scene.id} ${scene.rev}`; fit(); }
     // Only this scene's tiles (a table from before scenes has tiles without one).
     tiles.set(Object.fromEntries(Object.entries(s.tiles ?? {}).filter(([, t]) => t.scene === scene?.id)));
@@ -284,6 +296,42 @@ const mount: Mount = (el, table: TableUi<MapState>) => {
     const r = await table.command('setGrid', { size: Number(gridInput.value) });
     msg.textContent = r.ok ? '' : r.error ?? '';
   };
+  gridShow.onchange = () => void run('setGrid', { show: gridShow.checked });
+
+  // Aligning the grid with the image's: the GM drags over n × n of the image's squares, corner to corner.
+  const alignBtn = tools.querySelector<HTMLButtonElement>('button[name=align]')!, alignBox = el.querySelector<HTMLElement>('.map-align')!;
+  const across = alignBox.querySelector<HTMLInputElement>('input[name=across]')!;
+  let mark: { x0: number; y0: number; x1: number; y1: number; id: number } | undefined;
+  const setAligning = (on: boolean) => { aligning = on; mark = undefined; alignBox.hidden = !on; alignBtn.setAttribute('aria-pressed', String(on)); redraw(); };
+  alignBtn.onclick = () => setAligning(!aligning);
+  alignBox.querySelector<HTMLButtonElement>('button[name=alignDone]')!.onclick = () => setAligning(false);
+  layers.push({ z: 30, draw: g => {
+    if (!mark) return;
+    const n = Math.max(1, Math.round(Number(across.value)) || 1);
+    const x = Math.min(mark.x0, mark.x1), y = Math.min(mark.y0, mark.y1), w = Math.abs(mark.x1 - mark.x0), h = Math.abs(mark.y1 - mark.y0);
+    g.beginPath();
+    for (let i = 0; i <= n; i++) { g.moveTo(x + (w * i) / n, y); g.lineTo(x + (w * i) / n, y + h); g.moveTo(x, y + (h * i) / n); g.lineTo(x + w, y + (h * i) / n); }
+    g.strokeStyle = '#facc15'; g.lineWidth = 2 / view.scale; g.stroke();
+  } });
+  handlers.push({ z: 30, h: p => {
+    if (p.type === 'down') {
+      if (!aligning || table.me?.role !== 'gm') return false;
+      mark = { x0: p.x, y0: p.y, x1: p.x, y1: p.y, id: p.id };
+      return true;
+    }
+    if (!mark || mark.id !== p.id) return;
+    mark.x1 = p.x; mark.y1 = p.y;
+    if (p.type === 'up') {
+      const n = Math.max(1, Math.round(Number(across.value)) || 1);
+      const left = Math.min(mark.x0, mark.x1), top = Math.min(mark.y0, mark.y1);
+      const size = (Math.abs(mark.x1 - mark.x0) + Math.abs(mark.y1 - mark.y0)) / 2 / n;
+      mark = undefined;
+      // A square starts at the dragged corner: the rules keep it as an offset within one square.
+      if (size < 10) msg.textContent = 'Kare çok küçük çıktı: birkaç kareyi köşeden köşeye sürükle.';
+      else void run('setGrid', { size, x: left, y: top });
+    }
+    redraw();
+  } });
 
   // Pointer input: handlers first, otherwise one finger/mouse pans and two fingers pinch-zoom.
   const toWorld = (e: { clientX: number; clientY: number }) => {

@@ -174,4 +174,18 @@ export default [
       assert.equal(line(t, ayse.id)!.squares, 3);
     },
   },
+  {
+    name: 'Izgara haritanın içinden başlıyorken ölçülünce → çizgi haritanın karelerinin ortasına oturuyor, kareler doğru sayılıyor',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(1000, 800) });
+      await t.ok(t.gm, 'map', 'setGrid', { size: 50, x: 20, y: 10 });
+      // Squares start at 20, 70, 120…; points just inside the square 20–70 and the one 170–220.
+      await t.ok(ayse, R, 'measure', { x1: 22, y1: 12, x2: 218, y2: 12 });
+      const l = line(t, ayse.id)!;
+      assert.equal(l.x1, 45, 'ilk karenin ortası');
+      assert.equal(l.x2, 195, 'son karenin ortası');
+      assert.equal(l.squares, 3);
+    },
+  },
 ] satisfies Scenario[];

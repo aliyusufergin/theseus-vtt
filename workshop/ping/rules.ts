@@ -13,13 +13,13 @@ export const PING_MS = 4000;
 /** One ping per person per this many ms. */
 export const MIN_GAP_MS = 700;
 
-interface FogState { on: boolean; cell: number; cols: number; rows: number; rev: string; bits: string }
+interface FogState { on: boolean; cell: number; cols: number; rows: number; rev: string; bits: string; ox?: number; oy?: number }
 
 /** Is this point under fog? (Read from the fog extension's state, the same cells fog uses.) */
 function fogged(ctx: Ctx, x: number, y: number): boolean {
   const f = ctx.ext('fog').get('fog', 'state') as FogState | undefined;
   if (!f?.on) return false;
-  const c = Math.floor(x / f.cell), r = Math.floor(y / f.cell);
+  const c = Math.floor((x - (f.ox ?? 0)) / f.cell), r = Math.floor((y - (f.oy ?? 0)) / f.cell); // cells start at ox, oy
   if (c < 0 || r < 0 || c >= f.cols || r >= f.rows) return true;
   const i = r * f.cols + c, b = Buffer.from(f.bits, 'base64');
   return !(b[i >> 3] & (1 << (i & 7)));

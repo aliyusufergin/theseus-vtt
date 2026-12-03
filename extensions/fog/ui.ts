@@ -73,7 +73,7 @@ const mount: Mount = (el, table: TableUi<FogData>) => {
           const i = r * fog.cols + c;
           if (bits[i >> 3] & (1 << (i & 7))) continue;
           let end = c; while (end + 1 < fog.cols && !(bits[(i + end + 1 - c) >> 3] & (1 << ((i + end + 1 - c) & 7)))) end++;
-          g.rect(c * fog.cell, r * fog.cell, (end - c + 1) * fog.cell, fog.cell);
+          g.rect((fog.ox ?? 0) + c * fog.cell, (fog.oy ?? 0) + r * fog.cell, (end - c + 1) * fog.cell, fog.cell);
           c = end;
         }
         g.fill();

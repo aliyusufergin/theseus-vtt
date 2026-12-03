@@ -152,4 +152,57 @@ export default [
       assert.ok(tilesOf(t, ayse).length > 0, 'ilk sahne sissiz kaldı');
     },
   },
+  {
+    name: 'GM ızgarayı haritanın kendi ızgarasına hizalayıp çizgileri kapatınca → kare boyutu ve başlangıcı kaydediliyor, oyuncu da aynısını alıyor; oyuncu ızgarayı değiştiremiyor',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(1000, 800) });
+      await t.ok(t.gm, 'map', 'setGrid', { size: 70.456, x: 171.5, y: -20 });
+      const s = t.get('map', 'scene', 'current');
+      assert.equal(s.grid, 70.46);
+      assert.equal(s.gridX, 30.58, 'başlangıç bir kare içine indiriliyor');
+      assert.equal(s.gridY, 50.46);
+      await t.ok(t.gm, 'map', 'setGrid', { show: false });
+      assert.equal(t.get('map', 'scene', 'current').gridHidden, true);
+      assert.equal(t.get('map', 'scene', 'current').gridX, 30.58, 'yalnız çizgiler değişti');
+      assert.equal((t.view(ayse).map?.scene as any).current.gridX, 30.58);
+      assert.equal(await t.fails(ayse, 'map', 'setGrid', { size: 50 }), 'Bunu sadece GM yapabilir');
+      assert.equal(await t.fails(t.gm, 'map', 'setGrid', { size: 5 }), 'Izgara 10–1000 piksel ya da 0 (kapalı)');
+    },
+  },
+  {
+    name: 'Izgara haritanın içinden başlıyorken sis açılınca → sis kareleri haritanın karelerine oturuyor: açılan karedeki token görünüyor, yanındaki karedeki görünmüyor',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(700, 700) });
+      await t.ok(t.gm, 'map', 'setGrid', { size: 100, x: 30, y: 30 });
+      await t.ok(t.gm, 'fog', 'enable', { on: true });
+      await t.ok(t.gm, 'tokens', 'add', { name: 'İçeride', x: 125, y: 125, size: 40 });
+      await t.ok(t.gm, 'tokens', 'add', { name: 'Yanda', x: 140, y: 240, size: 40 });
+      await t.ok(t.gm, 'fog', 'reveal', { x: 140, y: 140, w: 2, h: 2 }); // one point inside the square 130–230
+      // The square is 130–230: a point at 125 lies in the one before it, which stays fogged.
+      assert.ok(!t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'İçeride')));
+      await t.ok(t.gm, 'tokens', 'move', { id: tokenId(t, 'İçeride'), x: 170, y: 170 });
+      assert.ok(t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'İçeride')), 'açılan karenin içinde');
+      assert.ok(!t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'Yanda')), 'bir alttaki kare kapalı');
+    },
+  },
+  {
+    name: 'Sis açıldıktan sonra ızgara değiştirilince → açılan yer açık kalıyor, sisin altında kalan hiçbir yer açılmıyor',
+    async run(t) {
+      const ayse = t.player('Ayşe');
+      await t.ok(t.gm, 'map', 'setMap', { asset: await t.image(800, 800) });
+      await t.ok(t.gm, 'map', 'setGrid', { size: 100 });
+      await t.ok(t.gm, 'fog', 'enable', { on: true });
+      await t.ok(t.gm, 'fog', 'reveal', { x: 0, y: 0, w: 400, h: 400 });
+      await t.ok(t.gm, 'tokens', 'add', { name: 'Açıkta', x: 200, y: 200, size: 10 });
+      await t.ok(t.gm, 'tokens', 'add', { name: 'Kıyıda', x: 420, y: 200, size: 10 });
+      await t.ok(t.gm, 'map', 'setGrid', { size: 50, x: 25, y: 25 });
+      assert.equal(t.get('fog', 'fog', 'state').cell, 50, 'sisin kareleri yeni ızgarayı izliyor');
+      assert.ok(t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'Açıkta')));
+      assert.ok(!t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'Kıyıda')), 'eskiden sisli yer açılmadı');
+      await t.ok(t.gm, 'map', 'setGrid', { size: 100, x: 50, y: 0 });
+      assert.ok(!t.sees(ayse, 'tokens', 'tokens', tokenId(t, 'Kıyıda')), 'yarım kare kayınca da açılmadı');
+    },
+  },
 ] satisfies Scenario[];

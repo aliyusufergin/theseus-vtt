@@ -8,4 +8,4 @@
 
 ## Proposal
 
-Kullanıcının kurulu eklentileri denemesini bekle; yorumlarına göre düzelt (sürümü artırıp yeniden öner). Sonra API eksiklerini kullanıcıyla konuş.
+Kullanıcı uygulamayı yeniden açınca cetvel ve ping 0.1.1 sürümlerini öner (ızgara başlangıcını izliyorlar). Sonra kullanıcının denemesini bekle; yorumlarına göre düzelt. Sonra API eksiklerini konuş.

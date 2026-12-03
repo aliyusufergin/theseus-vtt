@@ -42,9 +42,10 @@ export default {
     measure(ctx: Ctx, a: { x1?: number; y1?: number; x2?: number; y2?: number }) {
       const [x1, y1, x2, y2] = [a?.x1, a?.y1, a?.x2, a?.y2].map(num);
       if (![x1, y1, x2, y2].every(ok)) return { error: 'Haritada geçerli iki nokta seç' };
-      const grid = (ctx.ext('map').get('scene', 'current') as Scene | undefined)?.grid || DEFAULT_GRID;
-      const c1 = Math.floor(x1 / grid), r1 = Math.floor(y1 / grid), c2 = Math.floor(x2 / grid), r2 = Math.floor(y2 / grid);
-      const sx = (c1 + 0.5) * grid, sy = (r1 + 0.5) * grid, ex = (c2 + 0.5) * grid, ey = (r2 + 0.5) * grid;
+      const scene = ctx.ext('map').get('scene', 'current') as Scene | undefined;
+      const grid = scene?.grid || DEFAULT_GRID, gx = scene?.grid ? scene.gridX ?? 0 : 0, gy = scene?.grid ? scene.gridY ?? 0 : 0; // where squares start
+      const c1 = Math.floor((x1 - gx) / grid), r1 = Math.floor((y1 - gy) / grid), c2 = Math.floor((x2 - gx) / grid), r2 = Math.floor((y2 - gy) / grid);
+      const sx = gx + (c1 + 0.5) * grid, sy = gy + (r1 + 0.5) * grid, ex = gx + (c2 + 0.5) * grid, ey = gy + (r2 + 0.5) * grid;
       const squares = countSquares(c2 - c1, r2 - r1, diagonalRule(ctx));
       const line: Line = {
         x: Math.min(sx, ex), y: Math.min(sy, ey), w: Math.abs(ex - sx), h: Math.abs(ey - sy),

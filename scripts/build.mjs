@@ -24,5 +24,5 @@ for (const [name, [size, pad]] of Object.entries(icons)) {
 if (existsSync('test')) {
   const tests = readdirSync('test').filter(f => f.endsWith('.test.ts')).map(f => 'test/' + f);
   if (tests.length) await build({ ...node, entryPoints: tests, outdir: 'dist/test' });
-  await build({ ...node, entryPoints: ['test/e2e.ts', 'test/look.ts', 'test/tunnel-check.ts', 'test/look-proposal.ts', 'test/shots.ts', 'test/bench.ts', 'test/desktop.ts'].filter(f => existsSync(f)), outdir: 'dist/test-e2e' });
+  await build({ ...node, entryPoints: ['test/e2e.ts', 'test/align-check.ts', 'test/look.ts', 'test/tunnel-check.ts', 'test/look-proposal.ts', 'test/shots.ts', 'test/bench.ts', 'test/desktop.ts'].filter(f => existsSync(f)), outdir: 'dist/test-e2e' });
 }

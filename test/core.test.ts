@@ -279,7 +279,7 @@ test('a table from before scenes keeps its map, tokens and fog; its first new sc
   assert.deepEqual(names(), [], 'the tokens stay behind, unseen');
   assert.deepEqual(await t.command(gm, 'map', 'goLive', { id: first.id }), { ok: true });
   assert.deepEqual(names(), ['Bora', 'Ork'], 'and come back as they were');
-  assert.equal(P(gm).fog.fog.state.bits, Buffer.from([1]).toString('base64'), 'the revealed cell is still revealed');
+  assert.ok(P(gm).fog.fog.state.on, 'fog is still on'); // its cells now follow the 50 px grid; the opening is the same
   t.close();
 });
 

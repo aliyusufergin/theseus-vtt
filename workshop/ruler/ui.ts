@@ -64,11 +64,11 @@ const mount: Mount = (el, table: TableUi<{ lines?: Record<string, Line>; setting
 
   /** Local preview: snap like the server does. */
   const snapped = (d: NonNullable<typeof drag>) => {
-    const grid = map?.scene()?.grid || DEFAULT_GRID;
-    const c = (v: number) => Math.floor(v / grid);
-    const [c1, r1, c2, r2] = [c(d.x1), c(d.y1), c(d.x2), c(d.y2)];
+    const s = map?.scene(), grid = s?.grid || DEFAULT_GRID, gx = s?.grid ? s.gridX ?? 0 : 0, gy = s?.grid ? s.gridY ?? 0 : 0;
+    const cx = (v: number) => Math.floor((v - gx) / grid), cy = (v: number) => Math.floor((v - gy) / grid);
+    const [c1, r1, c2, r2] = [cx(d.x1), cy(d.y1), cx(d.x2), cy(d.y2)];
     const squares = countSquares(c2 - c1, r2 - r1, rule);
-    return { x1: (c1 + 0.5) * grid, y1: (r1 + 0.5) * grid, x2: (c2 + 0.5) * grid, y2: (r2 + 0.5) * grid, squares, meters: toMeters(squares, perSquare) };
+    return { x1: gx + (c1 + 0.5) * grid, y1: gy + (r1 + 0.5) * grid, x2: gx + (c2 + 0.5) * grid, y2: gy + (r2 + 0.5) * grid, squares, meters: toMeters(squares, perSquare) };
   };
 
   const send = () => {

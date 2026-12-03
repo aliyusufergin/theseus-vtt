@@ -18,8 +18,12 @@ export const OVERVIEW_ABOVE = 2048, OVERVIEW = 0.25;
  * A scene. width and height are 0 until it has a map. rev changes with every new map image.
  * overview: the scale of the overview tiles, if this map has them.
  * id: missing only on tables from before scenes, which have one unnamed scene.
+ * grid: a square's size in map pixels (0: none); gridX, gridY: where a square starts (0 ≤ gridX < grid),
+ * for a map image with its own grid; gridHidden: the table draws no lines (the image has them).
  */
-export interface Scene { id?: string; name?: string; width: number; height: number; grid: number; tile: number; rev: string; overview?: number }
+export interface Scene { id?: string; name?: string; width: number; height: number; grid: number; gridX?: number; gridY?: number; gridHidden?: boolean; tile: number; rev: string; overview?: number }
+/** Where a square starts, for any scene (older ones have no gridX, gridY). */
+export const gridOrigin = (s: Scene | undefined) => ({ x: s?.gridX ?? 0, y: s?.gridY ?? 0 });
 /**
  * rev: the map image this tile belongs to, so a visibility rule can refuse tiles of a map it has not caught up with.
  * scale: overview tiles only: the tile image's pixels per map pixel (full tiles have none, meaning 1).
@@ -92,13 +96,23 @@ export default {
       const { overview: _, ...rest } = s;
       store(ctx, { ...rest, width: cut.width, height: cut.height, tile: TILE, rev, ...(cut.tiles.some(t => t.scale < 1) ? { overview: OVERVIEW } : {}) });
     },
-    setGrid(ctx: Ctx, a: { size?: number }) {
+    /** size: square size (hundredths of a pixel count, for images whose squares are not whole pixels); x, y: where a square starts; show: draw lines. Missing ones stay. */
+    setGrid(ctx: Ctx, a: { size?: number; x?: number; y?: number; show?: boolean }) {
       const no = gmOnly(ctx); if (no) return no;
       const s = viewed(ctx);
       if (!s?.width) return { error: 'Önce bir harita yükle' };
-      const grid = Math.round(Number(a?.size));
+      const grid = a?.size === undefined ? s.grid : Math.round(Number(a.size) * 100) / 100;
       if (!(grid === 0 || (grid >= 10 && grid <= 1000))) return { error: 'Izgara 10–1000 piksel ya da 0 (kapalı)' };
-      store(ctx, { ...s, grid });
+      const at = (v: unknown, old: number | undefined) => {
+        if (v === undefined) return old ?? 0;
+        const n = Number(v);
+        return Number.isFinite(n) && grid > 0 ? Math.round((((n % grid) + grid) % grid) * 100) / 100 : NaN;
+      };
+      const gridX = at(a?.x, s.gridX), gridY = at(a?.y, s.gridY);
+      if (Number.isNaN(gridX) || Number.isNaN(gridY)) return { error: 'Geçersiz ızgara başlangıcı' };
+      const { gridX: _x, gridY: _y, gridHidden: _h, ...rest } = s;
+      const hidden = a?.show === undefined ? !!s.gridHidden : !a.show;
+      store(ctx, { ...rest, grid, ...(grid && (gridX || gridY) ? { gridX: gridX % grid, gridY: gridY % grid } : {}), ...(hidden ? { gridHidden: true } : {}) });
     },
 
     /** A new, empty scene, which the GM then looks at to prepare it. Players stay where they are. */

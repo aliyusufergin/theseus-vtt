@@ -15,6 +15,7 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 ### Added
 
 - Scenes. The GM prepares a new scene (map, tokens, fog) while players stay where they are and receive nothing of it, then shows it to them. Tokens and their fog stay in their scene and are as they were when the scene comes back; players' tokens are brought over from the tokens panel. A table from before scenes keeps its map as the first scene. Any extension's record with a `scene` field reaches players only while that scene is live.
+- The grid can be aligned with a map image's own grid: the GM drags over a few of its squares, and the square size (fractions of a pixel too) and where squares start follow; the table's lines can be hidden. Fog cells, the ruler and pings follow the grid, and changing the grid keeps revealed areas revealed without ever opening a fogged one.
 - A command reads back what it has written so far (`ctx.get`, `ctx.list`).
 - Extensions can name their tab with a `title` in `manifest.json`.
 - The table stores sounds (MP3, M4A, AAC, OGG, WAV, FLAC) as well as images, under the same rule: a player gets a file only when something shown to them names it. Exports carry them. The fake table makes one with `t.audio()`.
