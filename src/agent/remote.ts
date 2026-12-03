@@ -11,7 +11,7 @@ import { WebSocket } from 'ws';
 import type { CommandResult } from '../core/table.ts';
 import type { Projection, Rec, User, Visibility } from '../core/types.ts';
 import { BACKGROUND } from '../core/testing.ts';
-import type { FakeTable } from './fake.ts';
+import { silentWav, type FakeTable } from './fake.ts';
 
 type Exts = Record<string, Record<string, Record<string, Rec>>>;
 interface Conn { ws: WebSocket; state: Projection; waits: Map<number, (m: any) => void>; welcome: Promise<any> }
@@ -179,6 +179,8 @@ export class RemoteTable implements FakeTable {
   async image(width: number, height: number, color = '#556b2f'): Promise<string> {
     return this.upload(await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer());
   }
+
+  audio(seconds = 1): string { return this.upload(silentWav(seconds)); }
 
   /** The whole state as the server holds it, for the report of what changed. */
   async state(): Promise<Exts> { await this.settle(); await this.refresh(); return structuredClone(this.raw); }

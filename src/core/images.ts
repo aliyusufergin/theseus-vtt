@@ -21,6 +21,7 @@ export class Images {
   private load(hash: string) {
     const a = this.assets.get(hash);
     if (!a) throw new Error('no such image: ' + hash);
+    if (!a.type.startsWith('image/')) throw new Error('not an image: ' + hash);
     return a;
   }
 

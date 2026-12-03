@@ -11,8 +11,9 @@ export interface TableUi<S = any> {
   command(name: string, args?: unknown): Promise<Result>;
   /** Another extension's UI api, once it has mounted. */
   use<T = unknown>(name: string): Promise<T>;
+  /** A stored image or sound, if this user may have it (see AGENTS.md); play a sound with URL.createObjectURL. */
   asset(hash: string): Promise<Blob>;
-  /** GM only. */
+  /** GM only. An image (PNG, JPEG, WebP, GIF) or a sound (MP3, M4A, AAC, OGG, WAV, FLAC), up to 50 MB; resolves to its hash. */
   upload(file: Blob): Promise<string>;
 }
 

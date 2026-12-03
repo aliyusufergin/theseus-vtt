@@ -38,6 +38,18 @@ export interface FakeTable {
   wait(ms: number): void;
   upload(image: Buffer): string;
   image(width: number, height: number, color?: string): Promise<string>;
+  /** Upload a silent WAV sound of this many seconds, e.g. as music; returns its hash. */
+  audio(seconds?: number): string;
+}
+
+/** A silent mono 8 kHz WAV file. */
+export function silentWav(seconds = 1): Buffer {
+  const n = Math.max(1, Math.round(seconds * 8000)), b = Buffer.alloc(44 + n);
+  b.write('RIFF', 0, 'latin1'); b.writeUInt32LE(36 + n, 4); b.write('WAVE', 8, 'latin1');
+  b.write('fmt ', 12, 'latin1'); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34);
+  b.write('data', 36, 'latin1'); b.writeUInt32LE(n, 40); b.fill(128, 44); // 8-bit silence is 128
+  return b;
 }
 
 /** The fake table in memory: a real Table, extensions installed, nothing on disk but images. */
@@ -127,7 +139,7 @@ export class MemoryTable implements FakeTable {
   /** Move the clock ctx.now() reads forward. */
   wait(ms: number): void { this.control.wait(ms); }
 
-  /** Store an image (PNG, JPEG, WebP or GIF) as the GM would upload it; returns its hash. */
+  /** Store an image (PNG, JPEG, WebP or GIF) or a sound (MP3, M4A, AAC, OGG, WAV, FLAC) as the GM would upload it; returns its hash. */
   upload(image: Buffer): string {
     const r = this.assets.put(image);
     if ('error' in r) throw new Error(r.error);
@@ -138,6 +150,8 @@ export class MemoryTable implements FakeTable {
   async image(width: number, height: number, color = '#556b2f'): Promise<string> {
     return this.upload(await sharp({ create: { width, height, channels: 3, background: color } }).png().toBuffer());
   }
+
+  audio(seconds = 1): string { return this.upload(silentWav(seconds)); }
 
   /** The whole state as the server holds it, for the report of what changed. */
   state() { return structuredClone(this.table.state.exts); }

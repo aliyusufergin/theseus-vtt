@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, r
 import { dirname, join, resolve } from 'node:path';
 import type { Table } from '../core/table.ts';
 import type { ExtensionSource, TableState } from '../core/types.ts';
-import { imageType, type Assets } from '../core/assets.ts';
+import { assetType, type Assets } from '../core/assets.ts';
 import { writeAtomic } from '../core/store.ts';
 import { validName } from '../core/validate.ts';
 import { key, type Identity } from './identity.ts';
@@ -95,7 +95,7 @@ export async function importTable(text: string, dataDir: string, extDir: string)
     mkdirSync(join(tmp, 'assets'), { recursive: true });
     for (const [hash, b64] of Object.entries(f.assets)) {
       const buf = Buffer.from(String(b64), 'base64');
-      if (!/^[0-9a-f]{64}$/.test(hash) || createHash('sha256').update(buf).digest('hex') !== hash || !imageType(buf)) throw new Error('Dosya bozuk: bir görsel eksik ya da değişmiş');
+      if (!/^[0-9a-f]{64}$/.test(hash) || createHash('sha256').update(buf).digest('hex') !== hash || !assetType(buf)) throw new Error('Dosya bozuk: bir görsel ya da ses eksik veya değişmiş');
       writeAtomic(join(tmp, 'assets', hash), buf);
     }
     mkdirSync(join(tmp, 'extensions'));

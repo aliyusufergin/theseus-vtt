@@ -1,1 +1,1 @@
-{ "name": "spell-areas", "version": "0.1.1", "api": 1, "needs": ["map"], "rules": "rules.ts", "ui": "ui.ts", "slot": "side" }
+{ "name": "spell-areas", "version": "0.1.1", "api": 1, "needs": ["map"], "rules": "rules.ts", "ui": "ui.ts", "slot": "side", "title": "Büyü alanları" }

@@ -117,10 +117,11 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 ## Route
 
-1. **Arayüzün yeniden tasarımı** (Done means 12). Önce görsel yön kullanıcıya gösterilir; sonra GM ekranı, oyuncu ve telefon ekranı, başlangıç ekranı, internetten açma seçimi masa ekranında, yerleşik eklentilerin panelleri, öneri onay ekranı. README görüntüleri, e2e ve bench seçicileri buna göre güncellenir. **MILESTONE** (kullanıcı bakar)
-2. **Grupla ilk gerçek oturum.** Kullanıcı yapar, yeni arayüzle. **MILESTONE**
-3. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
-4. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
+1. **Arayüzün teması** (Done means 12). Düzen bitti ve kullanıcı kabul etti (done.md); renk/yazı kimliği kullanıcı daha yeni bir modele geçince yapılacak. **MILESTONE** (kullanıcı bakar)
+2. **Ajanla yeni eklentiler** (Done means 4'ün gerçek kullanımı; kullanıcı seçti, 2026-12-03). Taze ajanlar `workshop/`'ta yazar ve dener, masaya öneri olarak gider, GM onay ekranında Kur/Reddet der: mesafe cetveli, işaret (ping), token durumları ve can çubuğu, sahneler, görsel göster, GM notları, tur sayacı ve hatırlatmalar, serbest alanlı karakter kartı, ortak envanter, müzik ve ses; ayrıca mevcut örnekler (inisiyatif, büyü alanları). API yetmezse ajan durur ve neyin eksik olduğunu söyler. Tema ayrı ve sonra (kullanıcı daha yeni bir modelle yapacak). **MILESTONE** (kullanıcı önerileri kurar)
+3. **Grupla ilk gerçek oturum.** Kullanıcı yapar, yeni arayüzle. **MILESTONE**
+4. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
+5. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
 
 **Bilinmeyenler:**
 - telefonda 30 fps: üst sınıf bir telefonda (2021) 53 fps ölçüldü; orta sınıf bir telefonda ölçülmedi. Takılırsa harita çizimi WebGL'e taşınır,

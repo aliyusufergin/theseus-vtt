@@ -9,11 +9,14 @@ Notable changes. The format follows [Keep a Changelog](https://keepachangelog.co
 - The table's screen is reorganized: the map fills the middle, and the side panels (chat, dice, tokens, fog) sit in tabs, with a dot on a tab when something new arrives there. On a phone the tabs are at the bottom and a panel opens over the map.
 - Player links are behind an **Oyuncu davet et** (invite players) button. The same window chooses how players reach the table, including the lasting internet address, from the table's own screen (also for a table started with `npm start`).
 - The top bar lists who is at the table and who is connected.
+- With many extensions the tabs wrap onto more rows on a computer; on a phone they scroll sideways, with the map tab kept at the left.
 - An empty map tells the GM what to do; the GM can drop a map image on it. Dice have one-tap buttons for single dice. Controls share one style, set by CSS variables that extension panels use too.
 
 ### Added
 
 - Extensions can name their tab with a `title` in `manifest.json`.
+- The table stores sounds (MP3, M4A, AAC, OGG, WAV, FLAC) as well as images, under the same rule: a player gets a file only when something shown to them names it. Exports carry them. The fake table makes one with `t.audio()`.
+- Agent-written extensions in `workshop/`, each from one sentence of the GM's request and checked by its own scenarios: a ruler, pings, GM notes, token marks and health bars, handouts, rounds and an in-game clock with reminders, character sheets, a party inventory, and music with sound effects. They reach a table only as proposals the GM approves. The initiative and spell-area examples got Turkish tab names.
 
 ## [0.2.0] - 2026-12-02
 

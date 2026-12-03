@@ -103,7 +103,7 @@ Hidden information must never reach a player's browser, not even in data the UI 
 - **`visibleTo`** decides who receives a record: `'all'`, or a list of user ids. The GM always receives everything. **Choose `visibleTo` for every record:** secret notes, monster stats and hidden rolls are `[]` (GM only) or `[ctx.user.id]`.
 - **Fog** hides from players every record with numeric `x`, `y` (and optional `w`, `h`, in map pixels) that is not fully revealed, unless `data.owner === player id`. A record that has a place on the map should carry `x`, `y`, so fog hides it automatically.
   - Fog reads `x`, `y` as the **top-left corner** of a `w` × `h` rectangle (a point when there is no `w`, `h`). For something held by its centre, like a circle, decide what must be revealed before players get it. If that is the whole circle, store `x: cx - r, y: cy - r, w: 2r, h: 2r`. If the centre point is enough, store the centre as `x`, `y` and nothing else.
-- **Images:** a player can download an image only if a record they receive has the image's hash in a field named exactly `asset`. Records a player writes must not contain an `asset` field.
+- **Images and sounds:** the GM uploads them with `table.upload` (images: PNG, JPEG, WebP, GIF; sounds: MP3, M4A, AAC, OGG, WAV, FLAC; up to 50 MB). A player can download one only if a record they receive has its hash in a field named exactly `asset`. Records a player writes must not contain an `asset` field. In the UI, `table.asset(hash)` gives the file; play a sound from `URL.createObjectURL` of it.
 
 ## ui.ts
 
@@ -125,6 +125,7 @@ The full API is the `TableUi` type in `src/core/ui-api.ts`. The basics:
 - `table.me`, `table.users`: who is at the table. `users` includes the GM (`id: 'gm'`), so a record's owner id can be turned into a name with `table.users.find(u => u.id === id)?.name`.
 - To offer something to other extensions' UIs (as the map does), return `{ api, cleanup }` from `mount` instead of a cleanup function; they get it with `table.use('<your name>')`.
 - Keep the UI usable on a phone: tap targets, no hover-only controls.
+- Do not use `window.prompt`: it does nothing in the desktop app. Ask for text inside your panel (an input with a save button). `window.confirm` works, but a confirmation inside the panel is friendlier on a phone.
 - The page already styles plain `button`, `input`, `select` and `label` to match the table; use them as they are rather than styling your own. `button.primary` is the main action, `.row` lines things up, `.muted` is quiet text, `.err` (hidden while empty) shows an error, `.empty` says what to do when there is nothing yet. Colours are CSS variables (`--surface`, `--raised`, `--line`, `--text`, `--muted`, `--accent`, `--danger`, `--radius`, `--tap`); use them, so your panel follows the table's look when it changes.
 
 **Drawing on the map**
@@ -193,6 +194,7 @@ The fake table `t` (full API in `src/agent/fake.ts`):
 - `t.wait(ms)`: moves `ctx.now()` forward.
 - Ids from `ctx.newId()` are `id-1`, `id-2`, …
 - `await t.image(w, h)`: a plain image, e.g. for `map.setMap`.
+- `t.audio(seconds)`: a silent WAV sound, e.g. for music.
 
 A scenario fails if:
 

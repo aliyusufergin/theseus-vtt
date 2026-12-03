@@ -1,0 +1,1 @@
+{ "name": "token-status", "version": "0.1.0", "api": 1, "needs": ["map", "tokens"], "rules": "rules.ts", "ui": "ui.ts", "slot": "side", "title": "Durumlar" }

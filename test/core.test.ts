@@ -396,6 +396,26 @@ test('assets: a player cannot unlock an image by writing its hash into something
   await srv.close();
 });
 
+test('sounds: the GM uploads one, it is served as audio only to whom a visible record names it; the map refuses it; other files are refused', async () => {
+  const { startServer } = await import('../src/server/server.ts');
+  const { silentWav } = await import('../src/agent/fake.ts');
+  const srv = await startServer({ port: 0, host: '127.0.0.1', dataDir: dir(), extDir: 'extensions', clientDir: 'dist/client' });
+  const base = `http://127.0.0.1:${srv.port}`, gmAuth = { authorization: 'Bearer ' + srv.ids.gmKey };
+  const up = await (await fetch(base + '/asset', { method: 'POST', headers: gmAuth, body: new Uint8Array(silentWav(0.5)) })).json();
+  assert.match(up.hash, /^[0-9a-f]{64}$/); assert.equal(up.type, 'audio/wav');
+  const mp3 = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(64)]);
+  assert.equal((await (await fetch(base + '/asset', { method: 'POST', headers: gmAuth, body: new Uint8Array(mp3) })).json()).type, 'audio/mpeg');
+  assert.equal((await fetch(base + '/asset', { method: 'POST', headers: gmAuth, body: '<html>not a sound</html>' })).status, 400);
+  const gmFetch = await fetch(`${base}/asset/${up.hash}`, { headers: gmAuth });
+  assert.equal(gmFetch.headers.get('content-type'), 'audio/wav');
+  const j = srv.ids.join(srv.ids.joinKey, 'Bora') as { user: User; token: string };
+  assert.equal((await fetch(`${base}/asset/${up.hash}`, { headers: { authorization: 'Bearer ' + j.token } })).status, 404);
+  const gm: User = { id: 'gm', name: 'GM', role: 'gm' };
+  const r = await srv.table.command(gm, 'map', 'setMap', { asset: up.hash });
+  assert.equal(r.ok, false, 'a sound is not a map');
+  await srv.close();
+});
+
 test('server survives hostile input: null message, oversized frame, bad JSON, bad request line', async () => {
   const { startServer } = await import('../src/server/server.ts');
   const { WebSocket } = await import('ws');
@@ -760,7 +780,7 @@ test('export and import: the game, hidden information, images, players and exten
   assert.deepEqual(r.pinned.sort(), ['chat', 'dice', 'fog', 'map', 'notes', 'tokens'], 'with no built-ins here, every extension is kept from the file');
   await assert.rejects(importTable(file, d2, bare), /boş değil/, 'never over an existing game');
   const tampered = JSON.parse(file); tampered.assets[up.hash] = tampered.assets[up.hash].slice(0, -12) + 'AAAAAAAAAAA=';
-  await assert.rejects(importTable(JSON.stringify(tampered), join(dir(), 'x'), bare), /görsel eksik ya da değişmiş/, 'a damaged image is refused');
+  await assert.rejects(importTable(JSON.stringify(tampered), join(dir(), 'x'), bare), /Dosya bozuk/, 'a damaged image is refused');
   const noCode = JSON.parse(file); noCode.extensions = noCode.extensions.filter((s: any) => s.manifest.name !== 'fog');
   await assert.rejects(importTable(JSON.stringify(noCode), join(dir(), 'x'), bare), /"fog" eklentisinin verisi var ama kodu yok/, 'never without the rules for data it holds');
   assert.ok(!existsSync(join(dir(), 'x')));

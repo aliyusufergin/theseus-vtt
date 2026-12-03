@@ -372,7 +372,9 @@ function show(ext: string) {
   active = ext;
   for (const [name, p] of panels) if (p.slot === 'side') p.el.classList.toggle('active', name === ext);
   for (const b of document.querySelectorAll<HTMLButtonElement>('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === ext));
-  tabOf(ext)?.classList.remove('unread');
+  const tab = tabOf(ext) ?? document.querySelector<HTMLButtonElement>('#tabs .map-tab');
+  tab?.classList.remove('unread');
+  tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (ext) document.body.dataset.sheet = ext; else delete document.body.dataset.sheet;
 }
 /** Keeps the current tab, or picks a visible one when it went away (or there is none yet on a computer). */
@@ -383,6 +385,12 @@ function settle() {
   else show(phone.matches ? '' : visible[0] ?? ''); // on a phone, the map
 }
 document.querySelector<HTMLButtonElement>('#tabs .map-tab')!.onclick = () => show('');
+// On a phone the tab bar scrolls sideways: its right edge fades while more tabs follow.
+const tabsBar = $('tabs');
+const moreTabs = () => tabsBar.classList.toggle('more', tabsBar.scrollLeft + tabsBar.clientWidth < tabsBar.scrollWidth - 4);
+tabsBar.addEventListener('scroll', moreTabs, { passive: true });
+new ResizeObserver(moreTabs).observe(tabsBar);
+new MutationObserver(moreTabs).observe(tabsBar, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] });
 phone.addEventListener('change', settle);
 function markUnread(ext: string) {
   const p = panels.get(ext);
