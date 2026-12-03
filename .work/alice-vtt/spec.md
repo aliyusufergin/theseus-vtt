@@ -67,9 +67,9 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 3. **Yerleşik özellikler gerçekten eklenti.** Harita, token, zar, sohbet ve sis eklenti olarak duruyor; çekirdekte bunlara özel kod yok.
    - *Nasıl kontrol edilir:* kod okunur. Ayrıca zar eklentisi, aynı adla kaydedilen başka bir eklentiyle canlı bir masada değiştirilir.
 4. **Ajanla özellik ekleme.** Proje sahibi bir ajana iki farklı özelliği sade bir dille tarif eder: biri bir kural, diğeri arayüz ya da çizim içersin. Örnek: "canı 0 olan canavarın sırası atlansın". Gereken başka bir eklenti (ör. sıra takibi) yoksa, ajan onu da yazar. Akış şöyle işler:
-   - ajan özelliği yazar ve test masasında dener,
-   - GM tarayıcıda şunları görür: senaryo sonuçları (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle) ve durum değişiklikleri,
-   - GM onaylar ve özellik canlı masada çalışır.
+   - ajan özelliği yazar ve test masasında dener (senaryoları ajan yazar, her biri "şu olunca → şu oldu" biçiminde tek bir cümle),
+   - ajan tek komutla canlı masaya kurar: senaryolar masadaki eklentilerle yeniden koşar, hepsi tutarsa kurulur, biri tutmazsa kurulmaz ve nedeni söylenir; güncelleme de aynı komutla,
+   - GM masadaki Eklentiler penceresinde kurulu her eklentiyi (yerleşikler dahil) ve ne yaptığını görür, açıp kapatır (sis dahil, sonucunu söyleyen bir uyarıyla), bir kurulumu tek tıkla geri alır. Arada GM onayı yoktur: güvence senaryolardan ve geri almadan gelir.
 
    *Nasıl kontrol edilir:* kullanıcı bunu kendisi yapar ve koda bakmaz.
 5. **Hata fırlatan eklenti oturumu düşürmüyor.** Hata fırlatan bir eklenti canlı bir oturuma kurulur:
@@ -104,7 +104,7 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 - **Eklentiler sıradan JS modülleri:** kurallar sunucuda aynı süreçte yüklenir, arayüz sayfaya doğrudan yerleşir; npm kütüphaneleri kullanılabilir. Eklentiler yine çekirdeğin API'siyle (`ctx.put` vb.) ve kendi veri alanlarına yazar, çünkü görünürlük filtresi, olay kaydı ve geri alma buna dayanıyor. Ağır hesaplar (görüş hattı, geometri) çekirdeğin herkese açık fonksiyonlarıdır. Kutu kararı ve ölçümleri tarihçe olarak `spikes/sandbox/RESULTS.md`'de.
 - **"Dene ve geri al" mekanizması:** olay kaydı ve snapshot'lar. Her olay, onu üreten eklentiyle ve eklentinin sürümüyle etiketlenir.
 - **Görünürlük kayıt başına:** eklenti bir kaydı yazarken kimin görebileceğini söyler (`'all'` ya da kullanıcı listesi; GM hepsini görür). Şema ve migration bildirimi henüz yok; kalıcı şema değişikliği gereken ilk eklentiyle gelecek.
-- **Ajan bağlantısı:** komut satırı (`npm run ext`), çünkü her kodlama ajanı kabuk komutu çalıştırabiliyor; MCP gerekirse sonra. Ajan şunları kullanır: elle yazılmış `AGENTS.md`, tip tanımları (sürümle birlikte gelen asıl referans), tip kontrolünden geçen örnek eklentiler ve senaryoları, saniyeler içinde koşan sahte masa, ve GM'e öneri olarak gönderme.
+- **Ajan bağlantısı:** komut satırı (`npm run ext`), çünkü her kodlama ajanı kabuk komutu çalıştırabiliyor; MCP gerekirse sonra. Ajan şunları kullanır: elle yazılmış `AGENTS.md`, tip tanımları (sürümle birlikte gelen asıl referans), tip kontrolünden geçen örnek eklentiler ve senaryoları, saniyeler içinde koşan sahte masa, ve canlı masaya kurma (senaryolar tutarsa).
 - **Paylaşım:** git, npm ya da dosya ile.
 - **Oyuncuların internetten bağlanması:**
   - Cloudflare Quick Tunnel (`npm start -- --tunnel`): en zahmetsizi, ama adres her açılışta değişir; oyuncular aynı adla eski kimliklerine döner.
@@ -117,8 +117,9 @@ Hiç yapılmayacak değil; bu ilk sürümün kapsamı dışında.
 
 ## Route
 
+0. **Akışların gözden geçirilmesi ve eklenti kurulumu** (kullanıcı istedi, 2026-12-03). Önce kullanıcıyla mevcut akışlar gözden geçirilir (bir eklenti istendiğinde ne oluyor, kurulum, güncelleme, geri alma, masa açma, oyuncu davet, füzyon önerisi vb.); yanlış kararlar ve gözden kaçanlar düzeltilir. Sonra: `npm run ext -- install` (öneri/onay yerine) ve masada Eklentiler penceresi (Done means 4). **MILESTONE** (kullanıcıyla inceleme)
 1. **Arayüzün teması** (Done means 12). Düzen bitti ve kullanıcı kabul etti (done.md); renk/yazı kimliği kullanıcı daha yeni bir modele geçince yapılacak. **MILESTONE** (kullanıcı bakar)
-2. **Ajanla yeni eklentiler** (Done means 4'ün gerçek kullanımı; kullanıcı seçti, 2026-12-03). Taze ajanlar `workshop/`'ta yazar ve dener, masaya öneri olarak gider, GM onay ekranında Kur/Reddet der: mesafe cetveli, işaret (ping), token durumları ve can çubuğu, sahneler, görsel göster, GM notları, tur sayacı ve hatırlatmalar, serbest alanlı karakter kartı, ortak envanter, müzik ve ses; ayrıca mevcut örnekler (inisiyatif, büyü alanları). API yetmezse ajan durur ve neyin eksik olduğunu söyler. Tema ayrı ve sonra (kullanıcı daha yeni bir modelle yapacak). **MILESTONE** (kullanıcı önerileri kurar)
+2. **Ajanla yeni eklentiler** (Done means 4'ün gerçek kullanımı; kullanıcı seçti, 2026-12-03). Taze ajanlar `workshop/`'ta yazar ve dener, masaya kurulur (bu tur öneri/onay ile kuruldu; 2026-12-03'te kurulum ajanın komutuna ve masadaki Eklentiler penceresine geçti): mesafe cetveli, işaret (ping), token durumları ve can çubuğu, sahneler, görsel göster, GM notları, tur sayacı ve hatırlatmalar, serbest alanlı karakter kartı, ortak envanter, müzik ve ses; ayrıca mevcut örnekler (inisiyatif, büyü alanları). API yetmezse ajan durur ve neyin eksik olduğunu söyler. Tema ayrı ve sonra (kullanıcı daha yeni bir modelle yapacak). **MILESTONE** (kullanıcı kurdu; Cetvel ve İşaret 0.1.1 yeni kurulum yoluyla kurulacak)
 3. **Grupla ilk gerçek oturum.** Kullanıcı yapar, yeni arayüzle. **MILESTONE**
 4. **Uygulamaların kullanıcı cihazında denenmesi.** Yapıldı (done.md); kullanıcı kendi telefonuna ve bilgisayarına kurar. **MILESTONE**
 5. **Ajanla özellik ekleme, füzyon denemesi ve son kontrol.** Done means'in hepsi kontrol edilir. **MILESTONE**
